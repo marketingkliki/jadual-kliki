@@ -56,6 +56,8 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .panel button:disabled{cursor:default}.panel button:disabled :is(b,span){color:#8D939D}
 .panel [aria-pressed=true]{background:#fff}.panel [aria-pressed=true] :is(b,span){color:#14161A}.panel .akan[aria-pressed=true]{--titik:#5B616A}
 
+.panel.jenis{grid-template-columns:repeat(4,1fr)}.panel.jenis span::before{display:none}
+
 .rata>li+li,.lipat[open]+.rata{border-top:1px solid var(--garis)}
 .baris{display:flex;align-items:center;gap:14px;padding:13px 0}
 .baris time{flex:none;width:42px;font-weight:600;font-variant-numeric:tabular-nums}
@@ -76,7 +78,7 @@ summary{cursor:pointer;list-style:none}summary::-webkit-details-marker{display:n
 .kosong{padding:44px 16px;text-align:center;color:var(--teks2);text-wrap:balance}
 .amaran{display:flex;gap:8px;align-items:center;font-size:14px;font-weight:600;padding:8px 0;border-bottom:1px solid var(--garis)}.amaran.gagal{color:var(--gagal)}.amaran.belum{color:var(--belum)}
 
-.bar{position:fixed;inset:auto 0 0;z-index:6;display:grid;grid-template-columns:repeat(3,1fr);background:var(--latar);border-top:1px solid var(--garis);padding:4px max(6px,calc((100vw - 680px)/2)) calc(4px + env(safe-area-inset-bottom))}
+.bar{position:fixed;inset:auto 0 0;z-index:6;display:grid;grid-template-columns:repeat(4,1fr);background:var(--latar);border-top:1px solid var(--garis);padding:4px max(6px,calc((100vw - 680px)/2)) calc(4px + env(safe-area-inset-bottom))}
 .bar button{position:relative;display:flex;flex-direction:column;align-items:center;gap:3px;min-height:54px;padding:7px 0;font-size:12px;color:var(--teks2)}
 .bar [aria-current]{color:var(--teks);font-weight:700}.bar [aria-current] svg{stroke-width:2.1}
 .bar b{position:absolute;top:2px;left:calc(50% + 6px);min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#C8202F;color:#fff;font-size:11px;line-height:18px;text-align:center}
@@ -87,6 +89,7 @@ summary{cursor:pointer;list-style:none}summary::-webkit-details-marker{display:n
 .tanda span{padding:0 12px;border-radius:10px;background:var(--lembut);font-size:13px;font-weight:600;line-height:32px}
 .satu{white-space:nowrap}
 .kaki{font-size:13px;color:var(--teks2);padding:14px 0}
+.sek+.meta{margin:-2px 0 4px}
 .sek{font-size:17px;font-weight:700;padding:20px 0 4px}.sek span{color:var(--teks2);font-weight:600}
 .tugas>summary{display:flex;padding:13px 0;min-height:60px}
 dl{padding:0 0 13px;font-size:14px}dl div{display:grid;grid-template-columns:92px 1fr;padding:3px 0}dt{color:var(--teks2)}dd{font-weight:600}

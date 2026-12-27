@@ -11,7 +11,7 @@ node tools/kemas.mjs --push
 ```
 
 - Tanpa `--push`, data dikemas kini dalam Mac sahaja.
-- Tugas Mac dan waktu report Apps Script dibaca terus. Zernio, Murpati dan tugas cloud datang dari `sumber/awan-terkini.json`, yang ditulis oleh Claude ikut `sumber/ARAHAN-TUGAS.md`.
+- Tugas Mac, waktu report Apps Script dan stok post (`giliran.json` TikTok) dibaca terus. Zernio, Murpati dan tugas cloud datang dari `sumber/awan-terkini.json`, yang ditulis oleh Claude ikut `sumber/ARAHAN-TUGAS.md`.
 - Kalau satu sumber gagal, data terakhirnya kekal dan app tunjuk bila kali terakhir ia berjaya dibaca.
 - Kalau ubah fail app (`app.js`, `gaya.css`, `index.html`), naikkan nombor versi `CACHE` dalam `sw.js` dan semua `?v=` dalam `index.html` dan `manifest.webmanifest`. Kalau tidak, telefon kekal guna versi lama.
 

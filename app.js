@@ -51,7 +51,7 @@ const JENIS = [
 const jubin = (jenis) => h('span', { class: 'jubin' }, svg('ik', (JENIS.find(([r]) => r.test(jenis)) || [0, 'M12 7v5l3 2M20.5 12a8.5 8.5 0 1 1-17 0 8.5 8.5 0 0 1 17 0z'])[1]));
 
 /* keadaan */
-let data = null, offline = false, skrin = 'jadual', hari = mulaHari(Date.now()), tapis = null, mesej = '';
+let data = null, offline = false, skrin = 'jadual', hari = mulaHari(Date.now()), tapis = null, tapisStok = null, mesej = '';
 
 /* Masa dah lepas selepas kemas kini terakhir = tiada bukti, jadi jangan kekal "Akan jalan". */
 const kini = (a) => (a.status === 'akan' && a.masa <= Date.now() ? { ...a, status: 'belum', nota: 'Masa dah lepas, data belum dikemas kini' } : a);
@@ -167,6 +167,40 @@ function skrinTugas() {
     seksyen('Sumber data', data.sumber.length, data.sumber.map((s) => h('li', { class: 'sumber' }, h('div', { class: 'butir' }, tag(s.ok ? 'siap' : 'gagal', s.ok ? 'Dapat dibaca' : 'Tak dapat dibaca'), h('h3', {}, s.nama), h('p', { class: 'meta' }, s.terakhir ? `Kali terakhir berjaya: ${bila(s.terakhir)}` : 'Belum pernah berjaya dibaca')))))];
 }
 
+/* skrin 4: stok post yang menunggu giliran */
+const STOK = {
+  th: ['Talking head', 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 20a7.5 7.5 0 0 1 15 0', 4],
+  pov: ['POV', 'M8 3h8v18H8zM11 18h2', 2],
+  slide: ['Slide', 'M4 8h11v12H4zM8 4h12v12', 3],
+  lain: ['Lain', 'M5 5h14v14H5zM10.5 9.5v5l4-2.5z', 0],
+};
+const STATUS_STOK = { tunggu: ['akan', 'Menunggu'], gagal: ['gagal', 'Gagal'], luput: ['belum', 'Dah luput'], hilang: ['belum', 'Fail tak dijumpai'] };
+const hb = (t) => { const p = pecah(t); return `${p.h} ${BULAN[p.b]}`; };
+function barisStok(x) {
+  const [warna, teks] = STATUS_STOK[x.status], takSempat = x.status === 'tunggu' && x.tamat && !x.jangka;
+  return h('li', { class: 'baris' }, h('span', { class: 'jubin' }, svg('ik', STOK[x.jenis][1])), h('div', { class: 'butir' }, h('h3', {}, x.nama),
+    h('p', { class: 'meta' }, tag(takSempat ? 'belum' : warna, takSempat ? 'Tak sempat naik' : teks), x.jangka ? ` · Anggaran ${HARI_P[pecah(x.jangka).w]} ${hb(x.jangka)}, ${jam(x.jangka)}` : x.status === 'tunggu' ? ' · Belum ada slot' : ''),
+    x.tamat && h('p', { class: 'nota' }, `Guna sampai ${hb(x.tamat)}`)));
+}
+function skrinStok() {
+  const semua = data.stok;
+  if (!semua) return [kepalaPendek('Stok'), $('amaran'), h('p', { class: 'kosong' }, 'Data stok belum ada. Ia masuk bila data dikemas kini.')];
+  const jenis = Object.keys(STOK), guna = (j) => semua.filter((x) => x.jenis === j), n = semua.filter((x) => x.status === 'tunggu').length;
+  if (tapisStok && !guna(tapisStok).length) tapisStok = null;
+  const panel = h('div', { class: 'panel jenis', role: 'group', 'aria-label': 'Tapis ikut jenis' }, jenis.map((j) => {
+    const b = guna(j).filter((x) => x.status === 'tunggu').length;
+    return h('button', { type: 'button', disabled: !guna(j).length, 'aria-pressed': String(tapisStok === j), onclick: () => { tapisStok = tapisStok === j ? null : j; lukis(); } }, h('b', {}, String(b)), h('span', {}, STOK[j][0]));
+  }));
+  return [h('div', { class: 'tajuk' }, h('h2', {}, n ? `${n} post dalam stok` : 'Stok dah habis')), panel, $('amaran'),
+    semua.length ? jenis.filter((j) => (tapisStok ? j === tapisStok : guna(j).length || STOK[j][2])).map((j) => {
+      const l = guna(j), b = l.filter((x) => x.status === 'tunggu').length, akhir = Math.max(0, ...l.map((x) => x.jangka || 0));
+      return h('section', {}, h('h2', { class: 'sek' }, STOK[j][0], ' ', h('span', {}, String(b))),
+        h('p', { class: 'meta' }, b < STOK[j][2] && tag('belum', b ? 'Stok rendah' : 'Dah habis'), b < STOK[j][2] && akhir ? ' · ' : '', akhir ? `Cukup sampai ${tarikh(akhir)}` : ''),
+        h('ul', { class: 'rata' }, l.map(barisStok)));
+    }) : h('p', { class: 'kosong' }, 'Tiada post yang menunggu giliran.'),
+    semua.length > 0 && h('p', { class: 'kaki' }, 'Video siap yang dihantar ke Telegram dan slide untuk TikTok. Tarikh ialah anggaran, susunan boleh berubah.')];
+}
+
 /* lukis */
 function amaran() {
   const a = [];
@@ -195,7 +229,7 @@ function lukis() {
   const n = data.buat.filter((b) => !siapSaya()[b.id]).length;
   $('lencana').textContent = n; $('lencana').hidden = !n;
   for (const b of $('bar').children) { if (b.dataset.skrin === skrin) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
-  isi.replaceChildren(...[{ jadual: skrinJadual, buat: skrinBuat, tugas: skrinTugas }[skrin]()].flat(3).filter(Boolean));
+  isi.replaceChildren(...[{ jadual: skrinJadual, buat: skrinBuat, stok: skrinStok, tugas: skrinTugas }[skrin]()].flat(3).filter(Boolean));
   if (skrin === 'jadual') {
     lukisJalur();
     const p = jalur.querySelector('[aria-pressed="true"]');

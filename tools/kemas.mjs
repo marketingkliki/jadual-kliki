@@ -135,12 +135,44 @@ function hariSkrip(s, t) {
 }
 const ayatSkrip = (s) => `${s.hari?.setiap ? `Setiap ${s.hari.setiap} hari` : s.hari?.hb ? `Setiap ${dan(s.hari.hb.map((x) => (x === 'akhir' ? 'hari akhir bulan' : `${x} hb`)))}` : 'Setiap hari'}, sekitar ${waktu(s.jam, 0)}`;
 
+/* ---------- sumber: stok post TikTok (giliran.json diisi sendiri bila video siap dihantar ke Telegram) ---------- */
+function bacaStok(tetapan) {
+  const f = tetapan.giliran?.replace(/^~/, os.homedir()), l = f && baca(f, null);
+  if (!Array.isArray(l)) throw new Error('giliran.json tak dijumpai');
+  return l.map((v) => ({ nama: v.nama, jenis: v.jenis, status: v.status, masa: v.masa, masuk: v.masuk, mula: v.mula, tamat: v.tamat, pada: v.pada, ada: (v.gambar || [v.video]).every((g) => g && fs.existsSync(g)) }));
+}
+/* Anggar slot setiap post ikut peraturan pilih() dalam tiktok.py: satu talking head, satu POV dan satu slide sehari.
+   Slide ganti slot yang kosong. Slide dibuat baru bila habis, jadi jenis lain tak ambil slot slide. */
+const SLOT = [['14:00', 'th'], ['16:30', 'pov'], ['20:30', 'slide']];
+function binaStok(l) {
+  const iso = (t) => new Date(t + KL).toISOString().slice(0, 10), hariIni = iso(KINI), jangka = new Map();
+  const terisi = l.filter((v) => v.masa && v.status !== 'tunggu').map((v) => v.masa.slice(0, 10)).sort().at(-1) || '';
+  let hari = mulaHari(KINI) + (terisi >= hariIni || kl(KINI).j >= 9 ? HARI : 0);
+  while (iso(hari) <= terisi) hari += HARI;
+  let baki = l.filter((v) => v.status === 'tunggu' && v.ada).sort((a, b) => (a.tamat || '9999').localeCompare(b.tamat || '9999') || a.masuk.localeCompare(b.masuk));
+  for (let n = 0; n < 180 && baki.length; n++, hari += HARI) {
+    const d = iso(hari), boleh = baki.filter((v) => (!v.mula || v.mula <= d) && (!v.tamat || v.tamat >= d));
+    for (const [jam, jenis] of SLOT) {
+      const v = boleh.filter((x) => x.pada && x.pada.slice(11) === jam && x.pada.slice(0, 10) <= d).sort((a, b) => a.pada.localeCompare(b.pada))[0]
+        || boleh.find((x) => !x.pada && x.jenis === jenis) || boleh.find((x) => !x.pada && x.jenis === 'slide');
+      if (!v) continue;
+      jangka.set(v, Date.parse(`${d}T${jam}:00+08:00`)); boleh.splice(boleh.indexOf(v), 1); baki = baki.filter((x) => x !== v);
+    }
+  }
+  return l.filter((v) => v.status === 'tunggu' || v.status === 'gagal').map((v) => ({
+    id: v.nama, nama: v.jenis === 'slide' ? v.nama.replace(/^\d\d /, '') : v.nama, jenis: ['th', 'pov', 'slide'].includes(v.jenis) ? v.jenis : 'lain',
+    status: v.status === 'gagal' ? 'gagal' : v.tamat && v.tamat < hariIni ? 'luput' : v.ada ? 'tunggu' : 'hilang',
+    jangka: jangka.get(v) || null, tamat: v.tamat ? Date.parse(`${v.tamat}T00:00:00+08:00`) : null,
+  })).sort((a, b) => (a.jangka || Infinity) - (b.jangka || Infinity) || a.nama.localeCompare(b.nama));
+}
+
 /* ---------- simpanan: data terakhir yang berjaya bagi setiap sumber ---------- */
-const NAMA_SUMBER = { mac: 'Tugas Claude dalam Mac', cloud: 'Tugas Claude cloud', zernio: 'Zernio (Threads dan TikTok)', murpati: 'Murpati: status WhatsApp', followup: 'Murpati: follow-up', skrip: 'Report Telegram (Apps Script)' };
+const NAMA_SUMBER = { mac: 'Tugas Claude dalam Mac', cloud: 'Tugas Claude cloud', zernio: 'Zernio (Threads dan TikTok)', murpati: 'Murpati: status WhatsApp', followup: 'Murpati: follow-up', skrip: 'Report Telegram (Apps Script)', stok: 'Giliran post TikTok' };
 function gabungSimpanan(simpan, tetapan) {
   const lokal = (id, fn) => { const s = (simpan[id] ||= {}); try { s.data = fn(); s.ok = true; s.terakhir = KINI; s.ralat = ''; } catch (e) { s.ok = false; s.ralat = baris1(e.code || e.message, 80); } };
   lokal('mac', bacaMac);
   lokal('skrip', () => bacaSkrip(tetapan));
+  lokal('stok', () => bacaStok(tetapan));
   let awan = null;
   try { awan = baca(path.join(SUMBER, 'awan-terkini.json'), null); } catch { for (const id of ['cloud', 'zernio', 'murpati', 'followup']) Object.assign((simpan[id] ||= {}), { ok: false, ralat: 'fail data rosak' }); }
   if (awan) for (const id of ['cloud', 'zernio', 'murpati', 'followup']) {
@@ -267,7 +299,7 @@ function bina(simpan) {
   return bersihSemua({
     v: 1, dikemas: KINI, mula: AWAL, tamat: AKHIR,
     sumber: Object.entries(NAMA_SUMBER).map(([id, nama]) => ({ id, nama, ok: !!simpan[id]?.ok, terakhir: simpan[id]?.terakhir || null, ralat: simpan[id]?.ralat || (simpan[id] ? '' : 'belum pernah dibaca') })),
-    acara: samar(acara), tugas: samar(tugas), buat: samar(buat),
+    acara: samar(acara), tugas: samar(tugas), buat: samar(buat), stok: samar(binaStok(simpan.stok?.data || [])),
   });
 }
 
