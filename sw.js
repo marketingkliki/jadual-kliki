@@ -1,6 +1,6 @@
 // Origin github.io dikongsi dengan app KLIKI lain: hanya sentuh cache berawalan 'jadual-kliki-'.
 const AWALAN = 'jadual-kliki-';
-const CACHE = `${AWALAN}v1`; // naikkan nombor setiap kali fail app berubah
+const CACHE = `${AWALAN}v2`; // naikkan nombor setiap kali fail app berubah
 const FAIL = ['./', 'index.html', 'gaya.css', 'app.js', 'manifest.webmanifest', 'fon/inter.ttf', 'ikon/ikon-180.png', 'ikon/ikon-192.png', 'ikon/ikon-512.png'];
 
 self.addEventListener('install', (e) => {
@@ -11,7 +11,7 @@ self.addEventListener('activate', (e) => {
     const lama = (await caches.keys()).filter((k) => k.startsWith(AWALAN) && k !== CACHE);
     // bawa data terakhir ke cache baru supaya offline tak kosong selepas app dikemas kini
     const baru = await caches.open(CACHE);
-    for (const k of lama) { const d = await (await caches.open(k)).match('data.enc.json'); if (d && !(await baru.match('data.enc.json'))) await baru.put('data.enc.json', d); }
+    for (const k of lama) { const d = await (await caches.open(k)).match('data.json'); if (d && !(await baru.match('data.json'))) await baru.put('data.json', d); }
     await Promise.all(lama.map((k) => caches.delete(k)));
     await self.clients.claim();
   })());
@@ -37,6 +37,6 @@ self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url), skop = new URL(self.registration.scope);
   if (e.request.method !== 'GET' || u.origin !== skop.origin || !u.pathname.startsWith(skop.pathname)) return;
   const laluan = u.pathname.slice(skop.pathname.length);
-  if (laluan === 'data.enc.json') return e.respondWith(rangkaianDulu(e.request, 'data.enc.json', 8000));
+  if (laluan === 'data.json') return e.respondWith(rangkaianDulu(e.request, 'data.json', 8000));
   if (laluan === '' || FAIL.includes(laluan)) e.respondWith(caches.open(CACHE).then((c) => c.match(laluan || './')).then((r) => r || fetch(e.request)));
 });

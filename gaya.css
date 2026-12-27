@@ -103,7 +103,5 @@ dl{margin-top:6px;font-size:14px}dl div{display:grid;grid-template-columns:88px 
 .bar [aria-current]{color:var(--aksi);font-weight:700}
 .bar b{position:absolute;top:0;left:calc(50% + 8px);min-width:20px;padding:0 5px;border-radius:10px;background:var(--gagal);color:var(--kad);font-size:12px;line-height:20px;text-align:center}
 .sambung{padding-top:12px}.sambung p{margin:8px 0}
-.sambung label{display:block;font-weight:700;margin:18px 0 6px}
 textarea{width:100%;font:500 16px/1.4 Inter,system-ui,sans-serif;color:var(--teks);background:var(--kad);border:2px solid var(--garis);border-radius:12px;padding:12px;-webkit-text-security:disc}
 .ralat{color:var(--gagal);font-weight:650}.ralat:empty{display:none}
-.sambung .kecil{margin-top:18px}

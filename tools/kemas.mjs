@@ -1,22 +1,18 @@
 #!/usr/bin/env node
-// Baca semua sumber, gabung, sulitkan ke data.enc.json. Baca sahaja: tak pernah ubah mana-mana jadual.
-//   node tools/kemas.mjs              kemas kini data.enc.json
-//   node tools/kemas.mjs --push       kemas kini, commit dan push data.enc.json sahaja
+// Baca semua sumber, gabung ke data.json. Fail tu PUBLIC: jangan masukkan data customer. Baca sahaja: tak pernah ubah mana-mana jadual.
+//   node tools/kemas.mjs              kemas kini data.json
+//   node tools/kemas.mjs --push       kemas kini, commit dan push data.json sahaja
 //   node tools/kemas.mjs --perlu      senarai larian yang tunggu tindakan (untuk diringkaskan)
-//   node tools/kemas.mjs --link       salin link sambungan ke clipboard Mac (tak dipaparkan)
-//   node tools/kemas.mjs --kunci-baru tukar kunci (semua peranti kena sambung semula)
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { webcrypto as wc, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const AKAR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SUMBER = process.env.JADUAL_SUMBER || path.join(AKAR, 'sumber');
-const F_KUNCI = process.env.JADUAL_KUNCI || path.join(AKAR, '.kunci');
-const KELUAR = process.env.JADUAL_KELUAR || path.join(AKAR, 'data.enc.json');
+const KELUAR = process.env.JADUAL_KELUAR || path.join(AKAR, 'data.json');
 const STOR = process.env.JADUAL_STOR || path.join(os.homedir(), 'Library/Application Support/Claude/claude-code-sessions');
 const args = new Set(process.argv.slice(2));
 const KINI = Date.now();
@@ -271,36 +267,24 @@ function bina(simpan) {
   return bersihSemua({
     v: 1, dikemas: KINI, mula: AWAL, tamat: AKHIR,
     sumber: Object.entries(NAMA_SUMBER).map(([id, nama]) => ({ id, nama, ok: !!simpan[id]?.ok, terakhir: simpan[id]?.terakhir || null, ralat: simpan[id]?.ralat || (simpan[id] ? '' : 'belum pernah dibaca') })),
-    acara, tugas, buat,
+    acara: samar(acara), tugas: samar(tugas), buat: samar(buat),
   });
 }
 
-/* ---------- kunci dan sulitkan ---------- */
-const b64u = (b) => Buffer.from(b).toString('base64url');
-function kunci(baru = false) {
-  if (baru || !fs.existsSync(F_KUNCI)) { tulis(F_KUNCI, `${b64u(randomBytes(32))}\n`, 0o600); console.log('Kunci baru dibuat.'); }
-  const k = fs.readFileSync(F_KUNCI, 'utf8').trim();
-  if (Buffer.from(k, 'base64url').length !== 32) throw new Error('.kunci tak sah');
-  return k;
-}
-async function sulit(data, k) {
-  const iv = randomBytes(12);
-  const ck = await wc.subtle.importKey('raw', Buffer.from(k, 'base64url'), 'AES-GCM', false, ['encrypt']);
-  const ct = await wc.subtle.encrypt({ name: 'AES-GCM', iv }, ck, gzipSync(JSON.stringify(data), { level: 9 }));
-  return JSON.stringify({ v: 1, z: 'gzip', iv: b64u(iv), ct: b64u(ct) });
-}
+/* ---------- ID sesi dan trigger tak perlu diketahui umum: ganti dengan cincangan ---------- */
+const cincang = (s) => createHash('sha256').update(s).digest('hex').slice(0, 12);
+const samar = (l) => l.map((x) => ({ ...x, id: cincang(x.id), ...(x.tugas ? { tugas: cincang(x.tugas) } : {}) }));
 
-/* ---------- push: hanya data.enc.json, dan hanya kalau repo bersih daripada kunci ---------- */
-function push(k) {
+/* ---------- push: hanya data.json, dan hanya kalau tiada fail mentah dalam repo ---------- */
+function push() {
   const git = (...a) => execFileSync('git', ['-C', AKAR, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   let akarGit = ''; try { akarGit = git('rev-parse', '--show-toplevel'); } catch { /* bukan repo */ }
   if (!akarGit || fs.realpathSync(akarGit) !== fs.realpathSync(AKAR)) throw new Error('Folder ni belum jadi repo Git. Tiada apa yang dipush.');
   const dijejak = git('ls-files').split('\n').filter(Boolean);
   const haram = dijejak.filter((f) => /^(\.kunci|sumber\/)/.test(f));
   if (haram.length) throw new Error(`Dibatalkan: fail sulit dijejak Git: ${haram.join(', ')}`);
-  for (const f of dijejak) if (fs.existsSync(path.join(AKAR, f)) && fs.readFileSync(path.join(AKAR, f)).includes(k)) throw new Error(`Dibatalkan: kunci dijumpai dalam ${f}`);
-  git('add', '--', 'data.enc.json');
-  git('commit', '-m', 'Kemas kini data', '--', 'data.enc.json');
+  git('add', '--', 'data.json');
+  git('commit', '-m', 'Kemas kini data', '--', 'data.json');
   git('push');
   console.log('Data dah dipush.');
 }
@@ -308,12 +292,7 @@ function push(k) {
 /* ---------- jalan ---------- */
 process.on('uncaughtException', (e) => { console.error(`GAGAL: ${e.stderr?.trim() || e.message}`); process.exit(1); });
 const tetapan = baca(path.join(SUMBER, 'tetapan.json'), {});
-if (args.has('--link')) {
-  if (!tetapan.url) throw new Error('Isi "url" app dalam sumber/tetapan.json dulu.');
-  execFileSync('pbcopy', { input: `${tetapan.url}#k=${kunci()}` });
-  console.log('Link sambungan dah disalin ke clipboard. Jangan kongsi dengan sesiapa.');
-} else {
-  if (args.has('--kunci-baru')) kunci(true);
+{
   fs.mkdirSync(SUMBER, { recursive: true });
   const fs1 = path.join(SUMBER, 'simpanan.json');
   const simpan = gabungSimpanan(baca(fs1, {}), tetapan);
@@ -322,11 +301,10 @@ if (args.has('--link')) {
     console.log(JSON.stringify((simpan.mac?.data?.larian || []).filter((l) => l.mula >= AWAL && l.selesai && l.perlu && !simpan.tindakan?.[l.id]).map((l) => ({ id: l.id, tugas: nama[l.tugas], mula: new Date(l.mula).toISOString(), perlu: l.perlu })), null, 1));
   } else {
     tulis(fs1, JSON.stringify(simpan), 0o600);
-    const data = bina(simpan), k = kunci();
-    if (process.env.JADUAL_MENTAH) tulis(process.env.JADUAL_MENTAH, JSON.stringify(data, null, 1), 0o600); // untuk ujian sahaja
-    tulis(KELUAR, await sulit(data, k));
+    const data = bina(simpan);
+    tulis(KELUAR, JSON.stringify(data));
     console.log(`${data.acara.length} acara, ${data.tugas.length} tugas, ${data.buat.length} perlu dibuat, ${ditapis} teks peribadi dibuang.`);
     for (const s of data.sumber) console.log(`${s.ok ? 'OK   ' : 'GAGAL'} ${s.nama}${s.ralat ? ` (${s.ralat})` : ''}`);
-    if (args.has('--push')) push(k);
+    if (args.has('--push')) push();
   }
 }

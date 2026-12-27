@@ -37,60 +37,21 @@ function ikon(s) {
 const label = (s, teks) => h('span', { class: `st ${s}` }, teks || STATUS[s]);
 
 /* keadaan */
-let kunci = null, data = null, offline = false, skrin = 'jadual', hari = mulaHari(Date.now()), tapis = null, mesej = '';
+let data = null, offline = false, skrin = 'jadual', hari = mulaHari(Date.now()), tapis = null, mesej = '';
 
 /* Masa dah lepas selepas kemas kini terakhir = tiada bukti, jadi jangan kekal "Akan jalan". */
 const kini = (a) => (a.status === 'akan' && a.masa <= Date.now() ? { ...a, status: 'belum', nota: 'Masa dah lepas, data belum dikemas kini' } : a);
 
-/* kunci dan data */
-const POLA = /(?:^|[#&?]k=)([\w-]{43})(?:$|[&\s])/;
-const dariB64 = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
-class KunciSalah extends Error {}
-async function buka(k, bungkus) {
-  try {
-    const ck = await crypto.subtle.importKey('raw', dariB64(k), 'AES-GCM', false, ['decrypt']);
-    const mampat = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: dariB64(bungkus.iv) }, ck, dariB64(bungkus.ct));
-    return await new Response(new Blob([mampat]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
-  } catch { throw new KunciSalah(); }
-}
-async function ambil() {
-  const r = await fetch('data.enc.json', { cache: 'no-cache' });
-  if (!r.ok) throw new Error(String(r.status));
-  return { bungkus: await r.json(), simpanan: r.headers.get('x-jadual-kliki') === 'simpanan' };
-}
-async function muat(calon) {
-  const guna = calon || kunci;
-  if (!guna) return lukis();
+/* data */
+async function muat() {
   $('muat').classList.add('pusing');
   try {
-    const { bungkus, simpanan } = await ambil();
-    const d = await buka(guna, bungkus);
-    if (calon) { kunci = calon; if (!simpan.tulis('kunci', calon)) mesej = 'Telefon ni tak benarkan simpanan. Kunci hilang bila app ditutup.'; else mesej = ''; }
-    data = d; offline = simpanan;
-  } catch (e) {
-    if (e instanceof KunciSalah) {
-      if (calon && data) mesej = 'Link baru tak padan. App kekal guna sambungan lama.';
-      else { data = null; mesej = 'Kunci tak padan dengan data. Salin semula link sambungan dari Mac, kemudian tampal di sini.'; if (!calon) { kunci = null; } }
-    } else {
-      offline = true;
-      if (calon && !kunci) { kunci = calon; simpan.tulis('kunci', calon); }
-    }
-  }
+    const r = await fetch('data.json', { cache: 'no-cache' });
+    if (!r.ok) throw new Error(String(r.status));
+    data = await r.json(); offline = r.headers.get('x-jadual-kliki') === 'simpanan';
+  } catch { offline = true; }
   $('muat').classList.remove('pusing');
   lukis();
-}
-
-/* skrin sambung */
-function skrinSambung() {
-  const kotak = h('textarea', { id: 'link', rows: '3', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: 'https://…#k=…' });
-  const ralat = h('p', { class: 'ralat', role: 'alert' }, mesej);
-  const hantar = () => { const m = kotak.value.trim().match(POLA); kotak.value = ''; if (!m) { ralat.textContent = 'Link tu tak lengkap. Pastikan ada bahagian #k= di hujungnya.'; return; } mesej = ''; muat(m[1]); };
-  return h('section', { class: 'sambung' },
-    h('h2', {}, 'Sambung telefon ni'),
-    h('p', {}, 'Data app ni disulitkan. Tampal link sambungan sekali sahaja untuk membukanya.'),
-    h('label', { for: 'link' }, 'Link sambungan'), kotak, ralat,
-    h('button', { class: 'utama', type: 'button', onclick: hantar }, 'Sambung'),
-    h('p', { class: 'kecil' }, 'Link disalin dari Mac dengan arahan node tools/kemas.mjs --link. App di Home Screen perlu ditampal sendiri walaupun Safari dah disambung.'));
 }
 
 /* skrin 1: jadual */
@@ -158,17 +119,7 @@ function skrinTugas() {
   const jenis = [...new Set(data.tugas.map((t) => t.jenis))], tutup = data.tugas.filter((t) => !t.aktif);
   return [jenis.map((j) => { const l = data.tugas.filter((t) => t.jenis === j && t.aktif); return l.length > 0 && h('section', {}, h('h2', {}, `${j} (${l.length})`), h('ul', { class: 'senarai rapat' }, l.map(kadTugas))); }),
     tutup.length > 0 && h('section', {}, h('h2', {}, `Ditutup (${tutup.length})`), h('ul', { class: 'senarai rapat' }, tutup.map(kadTugas))),
-    h('section', {}, h('h2', {}, 'Sumber data'), h('ul', { class: 'senarai rapat' }, data.sumber.map((s) => h('li', { class: 'tugas' }, h('h3', {}, s.nama), h('p', {}, label(s.ok ? 'siap' : 'gagal', s.ok ? 'Dapat dibaca' : 'Tak dapat dibaca')), h('p', { class: 'nota' }, s.terakhir ? `Kali terakhir berjaya: ${bila(s.terakhir)}` : 'Belum pernah berjaya dibaca'))))),
-    h('section', {}, h('h2', {}, 'Telefon ni'), h('p', { class: 'kecil' }, 'Untuk app di Home Screen: salin link di sini, buka app dari Home Screen, kemudian tampal.'),
-      h('button', { type: 'button', class: 'kedua', onclick: salin }, 'Salin link sambungan'), h('button', { type: 'button', class: 'kedua', onclick: putus }, 'Putuskan sambungan'))];
-}
-async function salin(e) {
-  const b = e.currentTarget;
-  try { await navigator.clipboard.writeText(`${location.origin}${location.pathname}#k=${kunci}`); b.textContent = 'Dah disalin'; } catch { b.textContent = 'Tak dapat salin'; }
-}
-function putus() {
-  if (!confirm('Putuskan telefon ni? Kau perlu tampal link sambungan semula.')) return;
-  simpan.buang('kunci'); kunci = null; data = null; mesej = ''; lukis();
+    h('section', {}, h('h2', {}, 'Sumber data'), h('ul', { class: 'senarai rapat' }, data.sumber.map((s) => h('li', { class: 'tugas' }, h('h3', {}, s.nama), h('p', {}, label(s.ok ? 'siap' : 'gagal', s.ok ? 'Dapat dibaca' : 'Tak dapat dibaca')), h('p', { class: 'nota' }, s.terakhir ? `Kali terakhir berjaya: ${bila(s.terakhir)}` : 'Belum pernah berjaya dibaca')))))];
 }
 
 /* lukis */
@@ -187,11 +138,10 @@ function amaran() {
 function lukis() {
   const isi = $('isi'), geser = document.querySelector('.jalur')?.scrollLeft;
   $('bar').hidden = !data;
-  $('muat').hidden = !kunci;
   $('amaran').replaceChildren(...amaran());
-  $('dikemas').textContent = data ? `Dikemas kini ${tarikh(data.dikemas)}, ${jam(data.dikemas)}` : kunci ? 'Data belum dapat dimuat' : 'Belum disambung';
+  $('dikemas').textContent = data ? `Dikemas kini ${tarikh(data.dikemas)}, ${jam(data.dikemas)}` : 'Data belum dapat dimuat';
   if (!data) {
-    isi.replaceChildren(kunci ? h('section', { class: 'sambung' }, h('h2', {}, 'Tak dapat muat data'), h('p', {}, 'Semak internet, kemudian cuba lagi. Kunci dah disimpan dalam telefon ni.'), h('button', { class: 'utama', type: 'button', onclick: () => muat() }, 'Cuba lagi')) : skrinSambung());
+    isi.replaceChildren(h('section', { class: 'sambung' }, h('h2', {}, 'Tak dapat muat data'), h('p', {}, 'Semak internet, kemudian cuba lagi.'), h('button', { class: 'utama', type: 'button', onclick: () => muat() }, 'Cuba lagi')));
     return;
   }
   const n = data.buat.filter((b) => !siapSaya()[b.id]).length;
@@ -206,21 +156,14 @@ function lukis() {
 /* mula */
 $('bar').addEventListener('click', (e) => { const b = e.target.closest('[data-skrin]'); if (b) { skrin = b.dataset.skrin; lukis(); scrollTo(0, 0); } });
 $('muat').addEventListener('click', () => muat());
-function dariAlamat() {
-  if (!location.hash.includes('k=')) return null;
-  const m = location.hash.match(POLA);
-  history.replaceState(null, '', location.pathname + location.search); // buang kunci dari alamat serta-merta
-  if (!m) mesej = 'Link tu tak lengkap. Salin semula dari Mac.';
-  return m?.[1] || null;
-}
-kunci = simpan.baca('kunci');
-muat(dariAlamat());
-addEventListener('hashchange', () => { const k = dariAlamat(); if (k) muat(k); });
+if (location.hash) history.replaceState(null, '', location.pathname + location.search); // link lama ada #k=
+simpan.buang('kunci'); // versi lama simpan kunci di sini
+muat();
 let hariTadi = mulaHari(Date.now());
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
   const t = mulaHari(Date.now()); if (t !== hariTadi) { if (hari === hariTadi) hari = t; hariTadi = t; }
-  if (kunci) muat();
+  muat();
 });
 setInterval(() => { if (!document.hidden && data && skrin === 'jadual' && !document.querySelector('details[open]')) lukis(); }, MIN);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { /* app tetap jalan tanpa mod offline */ });
