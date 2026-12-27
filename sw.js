@@ -1,6 +1,6 @@
 // Origin github.io dikongsi dengan app KLIKI lain: hanya sentuh cache berawalan 'jadual-kliki-'.
 const AWALAN = 'jadual-kliki-';
-const CACHE = `${AWALAN}v3`; // naikkan nombor setiap kali fail app berubah
+const CACHE = `${AWALAN}v4`; // naikkan nombor setiap kali fail app berubah
 const FAIL = ['./', 'index.html', 'gaya.css', 'app.js', 'manifest.webmanifest', 'fon/inter.ttf', 'ikon/ikon-180.png', 'ikon/ikon-192.png', 'ikon/ikon-512.png'];
 
 self.addEventListener('install', (e) => {
