@@ -1,6 +1,6 @@
 // Origin github.io dikongsi dengan app KLIKI lain: hanya sentuh cache berawalan 'jadual-kliki-'.
 const AWALAN = 'jadual-kliki-';
-const CACHE = `${AWALAN}v2`; // naikkan nombor setiap kali fail app berubah
+const CACHE = `${AWALAN}v3`; // naikkan nombor setiap kali fail app berubah
 const FAIL = ['./', 'index.html', 'gaya.css', 'app.js', 'manifest.webmanifest', 'fon/inter.ttf', 'ikon/ikon-180.png', 'ikon/ikon-192.png', 'ikon/ikon-512.png'];
 
 self.addEventListener('install', (e) => {
@@ -14,6 +14,8 @@ self.addEventListener('activate', (e) => {
     for (const k of lama) { const d = await (await caches.open(k)).match('data.json'); if (d && !(await baru.match('data.json'))) await baru.put('data.json', d); }
     await Promise.all(lama.map((k) => caches.delete(k)));
     await self.clients.claim();
+    // halaman yang masih buka versi lama dimuat semula sendiri
+    if (lama.length) for (const c of await self.clients.matchAll({ type: 'window' })) c.navigate(c.url).catch(() => {});
   })());
 });
 
