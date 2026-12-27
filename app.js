@@ -29,7 +29,7 @@ const bila = (t) => { const b = Math.round((mulaHari(t) - mulaHari(Date.now())) 
 function h(tag, atr = {}, ...anak) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(atr)) { if (v == null || v === false) continue; if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); }
-  e.append(...anak.flat().filter((x) => x != null && x !== false));
+  e.append(...anak.flat(2).filter((x) => x != null && x !== false));
   return e;
 }
 const NS = 'http://www.w3.org/2000/svg';
@@ -82,17 +82,17 @@ function barisKumpul(k) {
     h('ul', { class: 'anak' }, k.map((a) => h('li', {}, h('span', {}, jam(a.masa)), h('span', {}, jam24(a.nota)), tag(a.status))))));
 }
 /* Corak jam di belakang panel. Setiap jejari = setengah jam, 6 pagi (kiri) ke 12 malam (kanan), menyala ikut status paling penting. */
-function corak(semua, hariIni) {
+function corak(semua, mula, lengkung) {
   const g = document.createElementNS(NS, 'svg'), titik = (s, r) => `${(r * Math.cos(s)).toFixed(1)} ${(-r * Math.sin(s)).toFixed(1)}`;
   const garis = (kelas, s, a, b, pudar) => { const l = document.createElementNS(NS, 'path'); l.setAttribute('class', kelas); l.setAttribute('d', `M${titik(s, a)}L${titik(s, b)}`); if (pudar) l.setAttribute('stroke-opacity', pudar); g.append(l); };
   g.setAttribute('class', 'corak'); g.setAttribute('aria-hidden', 'true');
-  for (let i = 0; i <= 36; i++) for (let r = 66, n = 0; r < 420; r += 15, n++) garis('sinar', Math.PI * (1 - i / 36), r, r + 8, Math.max(.03, .15 - n * .012).toFixed(3));
+  for (let i = 0; i <= 36; i++) for (let r = 66, n = 0; r < (!lengkung || (i > 1 && i < 35) ? 420 : i % 36 ? 170 : 0); r += 15, n++) garis('sinar', Math.PI * (1 - i / 36), r, r + 8, Math.max(.03, .15 - n * .012).toFixed(3));
   for (let i = 0; i < 36; i++) {
-    const dari = hari + 6 * JAM + i * 30 * MIN, k = semua.filter((a) => a.masa >= dari && a.masa < dari + 30 * MIN), s = UTAMA.find((x) => k.some((a) => a.status === x));
+    const dari = mula + 6 * JAM + i * 30 * MIN, k = semua.filter((a) => a.masa >= dari && a.masa < dari + 30 * MIN), s = UTAMA.find((x) => k.some((a) => a.status === x));
     for (const r of [35, 43, 51]) garis(`slot ${s || ''}`, Math.PI * (1 - (i + .5) / 36), r, r + 5.5);
   }
-  const j = (Date.now() - hari) / JAM;
-  if (hariIni && j >= 6) garis('jarum', Math.PI * (1 - (j - 6) / 18), 0, 25);
+  const j = (Date.now() - mula) / JAM;
+  if (j >= 6 && j < 24) garis('jarum', Math.PI * (1 - (j - 6) / 18), 0, 25);
   return g;
 }
 function senaraiRata(bahagian, semua) {
@@ -133,7 +133,7 @@ function skrinJadual() {
     if (hari === hariIni) isi.push(h('p', { class: 'kini' }, h('strong', {}, h('span', { class: 'sr' }, 'Sekarang '), jam(Date.now())), h('span', {}, depan.length ? `Seterusnya dalam ${lama(depan[0].masa - Date.now() + MIN - 1)}` : 'Tiada lagi hari ni')));
     if (depan.length) isi.push(senaraiRata(depan, semua));
   } else isi.push(h('p', { class: 'kosong' }, luar ? 'Tarikh ni di luar data terakhir. Muat semula bila ada internet.' : data.sumber.some((x) => !x.ok) ? 'Tiada kerja dalam data yang ada. Ada sumber yang tak dapat dibaca, jadi senarai ni mungkin tak lengkap.' : 'Tiada kerja berjadual pada hari ni.'));
-  return [h('div', { class: 'tajuk' }, corak(semua, hari === hariIni), h('h2', {}, tarikh(hari)), h('span', {}, beza === 0 ? 'Hari ni' : beza === 1 ? 'Esok' : beza === -1 ? 'Semalam' : '')), panel, $('amaran'), isi];
+  return [h('div', { class: 'tajuk' }, corak(semua, hari), h('h2', {}, tarikh(hari)), h('span', {}, beza === 0 ? 'Hari ni' : beza === 1 ? 'Esok' : beza === -1 ? 'Semalam' : '')), panel, $('amaran'), isi];
 }
 
 /* skrin 2: kena buat */
@@ -185,27 +185,33 @@ function gambarStok(x) {
 }
 function barisStok(x) {
   const [warna, teks] = STATUS_STOK[x.status], takSempat = x.status === 'tunggu' && x.tamat && !x.jangka;
-  return h('li', { class: 'baris' }, gambarStok(x), h('div', { class: 'butir' }, h('h3', {}, x.nama),
-    h('p', { class: 'meta' }, tag(takSempat ? 'belum' : warna, takSempat ? 'Tak sempat naik' : teks), x.jangka ? ` · Anggaran ${HARI_P[pecah(x.jangka).w]} ${hb(x.jangka)}, ${jam(x.jangka)}` : x.status === 'tunggu' ? ' · Belum ada slot' : ''),
+  const amaranStok = takSempat ? tag('belum', 'Tak sempat naik') : x.status !== 'tunggu' && tag(warna, teks);
+  return h('li', { class: 'baris stok' }, h('time', {}, x.jangka ? hb(x.jangka) : 'Tiada slot'), gambarStok(x), h('div', { class: 'butir' }, h('h3', {}, x.nama),
+    h('p', { class: 'meta' }, amaranStok, amaranStok && ' · ', STOK[x.jenis][0], x.jangka ? `, ${jam(x.jangka)}` : ''),
     x.tamat && h('p', { class: 'nota' }, `Guna sampai ${hb(x.tamat)}`)));
 }
+/* "Hari ni" atau "Esok" di depan tarikh yang dekat */
+const hinggaBila = (t) => { const b = Math.round((mulaHari(t) - mulaHari(Date.now())) / HARI); return `${b === 0 ? 'Hari ni, ' : b === 1 ? 'Esok, ' : ''}${tarikh(t)}`; };
 function skrinStok() {
-  const semua = data.stok;
-  if (!semua) return [kepalaPendek('Stok'), $('amaran'), h('p', { class: 'kosong' }, 'Data stok belum ada. Ia masuk bila data dikemas kini.')];
-  const jenis = Object.keys(STOK), guna = (j) => semua.filter((x) => x.jenis === j), n = semua.filter((x) => x.status === 'tunggu').length;
+  const hariIni = mulaHari(Date.now()), semua = data.stok;
+  const kepala = h('div', { class: 'tajuk pendek jam' }, corak(data.acara.filter((a) => a.masa >= hariIni && a.masa < hariIni + HARI).map(kini), hariIni, true), h('h2', { class: 'sr' }, 'Stok'));
+  if (!semua) return [kepala, $('amaran'), h('p', { class: 'kosong' }, 'Data stok belum ada. Ia masuk bila data dikemas kini.')];
+  const guna = (j) => semua.filter((x) => x.jenis === j);
   if (tapisStok && !guna(tapisStok).length) tapisStok = null;
-  const panel = h('div', { class: 'panel jenis', role: 'group', 'aria-label': 'Tapis ikut jenis' }, jenis.map((j) => {
-    const b = guna(j).filter((x) => x.status === 'tunggu').length;
-    return h('button', { type: 'button', disabled: !guna(j).length, 'aria-pressed': String(tapisStok === j), onclick: () => { tapisStok = tapisStok === j ? null : j; lukis(); } }, h('b', {}, String(b)), h('span', {}, STOK[j][0]));
-  }));
-  return [h('div', { class: 'tajuk' }, h('h2', {}, n ? `${n} post dalam stok` : 'Stok dah habis')), panel, $('amaran'),
-    semua.length ? jenis.filter((j) => (tapisStok ? j === tapisStok : guna(j).length || STOK[j][2])).map((j) => {
-      const l = guna(j), b = l.filter((x) => x.status === 'tunggu').length, akhir = Math.max(0, ...l.map((x) => x.jangka || 0));
-      return h('section', {}, h('h2', { class: 'sek' }, STOK[j][0], ' ', h('span', {}, String(b))),
-        h('p', { class: 'meta' }, b < STOK[j][2] && tag('belum', b ? 'Stok rendah' : 'Dah habis'), b < STOK[j][2] && akhir ? ' · ' : '', akhir ? `Cukup sampai ${tarikh(akhir)}` : ''),
-        h('ul', { class: 'rata' }, l.map(barisStok)));
-    }) : h('p', { class: 'kosong' }, 'Tiada post yang menunggu giliran.'),
-    semua.length > 0 && h('p', { class: 'kaki' }, 'Video siap yang dihantar ke Telegram dan slide untuk TikTok. Tarikh ialah anggaran, susunan boleh berubah.')];
+  const ringkas = Object.keys(STOK).filter((j) => guna(j).length || STOK[j][2]).map((j) => {
+    const l = guna(j), n = l.filter((x) => x.status === 'tunggu').length, akhir = Math.max(0, ...l.map((x) => x.jangka || 0));
+    return h('li', {}, h('button', { type: 'button', class: 'baris', disabled: !l.length, 'aria-pressed': String(tapisStok === j), onclick: () => { tapisStok = tapisStok === j ? null : j; lukis(); } },
+      h('span', { class: 'jubin' }, svg('ik', STOK[j][1])), h('span', { class: 'butir' }, h('b', {}, akhir ? hinggaBila(akhir) : n ? 'Belum ada slot' : 'Dah habis'),
+        h('span', { class: 'meta' }, n > 0 && n < STOK[j][2] && [tag('belum', 'Stok rendah'), ' · '], `${STOK[j][0]} · ${n} post menunggu`))));
+  });
+  const threads = data.acara.filter((a) => a.jenis === 'Post Threads' && kini(a).status === 'akan');
+  ringkas.push(h('li', { class: 'baris' }, jubin('Threads'), h('div', { class: 'butir' }, h('b', {}, threads.length ? hinggaBila(threads.at(-1).masa) : 'Belum ada jadual'), h('span', { class: 'meta' }, `Threads · ${threads.length} post dah dijadual`))));
+  const senarai = tapisStok ? guna(tapisStok) : semua;
+  return [kepala, $('amaran'),
+    h('section', {}, h('h2', { class: 'sek' }, 'Stok sampai bila'), h('ul', { class: 'rata sampai' }, ringkas)),
+    semua.length ? h('section', {}, h('h2', { class: 'sek' }, tapisStok ? `${STOK[tapisStok][0]}, belum berjadual` : 'Siap, belum berjadual', ' ', h('span', {}, String(senarai.length))), h('ul', { class: 'rata' }, senarai.map(barisStok)))
+      : h('p', { class: 'kosong' }, 'Tiada post yang menunggu giliran.'),
+    semua.length > 0 && h('p', { class: 'kaki' }, 'Tarikh ialah anggaran, susunan boleh berubah.')];
 }
 
 /* lukis */
