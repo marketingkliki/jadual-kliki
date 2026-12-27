@@ -8,31 +8,30 @@
 <meta name="robots" content="noindex, nofollow">
 <title>Jadual KLIKI</title>
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#046AD8" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#002272" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#262A33">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Jadual KLIKI">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="ikon/ikon-192.png">
-<link rel="apple-touch-icon" href="ikon/ikon-180.png">
-<link rel="stylesheet" href="gaya.css?v=5">
+<link rel="icon" href="ikon/ikon-192.png?v=6">
+<link rel="apple-touch-icon" href="ikon/ikon-180.png?v=6">
+<link rel="stylesheet" href="gaya.css?v=6">
 </head>
 <body>
 <header class="kepala">
-  <h1><span>Jadual</span> <img src="ikon/logo-putih.svg?v=5" alt="KLIKI" width="82" height="24"></h1>
-  <p id="dikemas" aria-live="polite">Memuat…</p>
+  <h1>jadual</h1>
+  <p id="dikemas">Memuat…</p>
   <button id="muat" type="button" aria-label="Muat semula"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6"/></svg></button>
 </header>
 <div class="jalur" id="jalur" role="group" aria-label="Pilih tarikh" hidden></div>
 <div id="amaran" aria-live="polite"></div>
 <main id="isi"></main>
 <nav class="bar" id="bar" aria-label="Skrin" hidden>
-  <button type="button" data-skrin="jadual"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg><span>Jadual</span></button>
-  <button type="button" data-skrin="buat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5"/></svg><span>Kena buat</span><b id="lencana" hidden></b></button>
-  <button type="button" data-skrin="tugas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg><span>Tugas</span></button>
+  <button type="button" data-skrin="jadual"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h16V20H4zM4 10.5h16M8.5 4v4M15.5 4v4"/></svg><span>Jadual</span></button>
+  <button type="button" data-skrin="buat"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M8.5 12.2l2.5 2.5 4.6-5"/></svg><span>Kena buat</span><b id="lencana" hidden></b></button>
+  <button type="button" data-skrin="tugas"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></svg><span>Tugas</span></button>
 </nav>
 <noscript>App ni perlukan JavaScript.</noscript>
-<script src="app.js?v=5" type="module"></script>
+<script src="app.js?v=6" type="module"></script>
 </body>
 </html>

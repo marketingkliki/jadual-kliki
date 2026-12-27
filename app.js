@@ -8,6 +8,7 @@ const LUKIS = {
   siap: 'M5 12.5l4.5 4.5L19 7.5', gagal: 'M7 7l10 10M17 7L7 17', akan: 'M12 7v5l3 2',
   belum: 'M9.3 9.2a2.8 2.8 0 1 1 4 2.6c-.9.5-1.3 1-1.3 2M12 17h.01',
 };
+const UTAMA = ['gagal', 'belum', 'akan', 'siap']; // status paling penting dulu
 const $ = (id) => document.getElementById(id);
 
 /* storan */
@@ -17,8 +18,10 @@ const siapSaya = () => { try { return JSON.parse(simpan.baca('dah-buat')) || {};
 /* masa: sentiasa Asia/Kuala_Lumpur (UTC+8, tiada DST), tak ikut zon telefon */
 const pecah = (t) => { const d = new Date(t + KL); return { y: d.getUTCFullYear(), b: d.getUTCMonth(), h: d.getUTCDate(), w: d.getUTCDay(), j: d.getUTCHours(), m: d.getUTCMinutes() }; };
 const mulaHari = (t) => Math.floor((t + KL) / HARI) * HARI - KL;
-const jam = (t) => { const { j, m } = pecah(t); return `${j % 12 || 12}:${String(m).padStart(2, '0')} ${j < 12 ? 'pagi' : j < 14 ? 'tengah hari' : j < 19 ? 'petang' : 'malam'}`; };
-const jamDua = (t) => { const [a, ...b] = jam(t).split(' '); return h('time', {}, a, h('small', {}, b.join(' '))); };
+const jam = (t) => { const { j, m } = pecah(t); return `${String(j).padStart(2, '0')}:${String(m).padStart(2, '0')}`; };
+/* data.json tulis waktu 12 jam ("2:02 petang"); app papar 24 jam */
+const jam24 = (x) => x && x.replace(/\b(\d{1,2}):(\d\d) (pagi|tengah hari|petang|malam)\b/g, (_, j, m, w) => `${String((j % 12) + (w === 'pagi' || (w === 'malam' && +j === 12) ? 0 : 12)).padStart(2, '0')}:${m}`);
+const lama = (ms) => { const m = Math.max(0, Math.floor(ms / MIN)), j = Math.floor(m / 60); return m < 60 ? `${m} min` : j < 24 ? `${j} jam${m % 60 ? ` ${m % 60} min` : ''}` : `${Math.floor(j / 24)} hari`; };
 const tarikh = (t) => { const p = pecah(t); return `${HARI_N[p.w]}, ${p.h} ${BULAN[p.b]}`; };
 const bila = (t) => { const b = Math.round((mulaHari(t) - mulaHari(Date.now())) / HARI); return `${b === 0 ? 'Hari ni' : b === 1 ? 'Esok' : b === -1 ? 'Semalam' : tarikh(t)}, ${jam(t)}`; };
 
@@ -29,11 +32,23 @@ function h(tag, atr = {}, ...anak) {
   e.append(...anak.flat().filter((x) => x != null && x !== false));
   return e;
 }
-function ikon(s) {
-  const n = 'http://www.w3.org/2000/svg', g = document.createElementNS(n, 'svg'), l = document.createElementNS(n, 'path');
-  g.setAttribute('viewBox', '0 0 24 24'); g.setAttribute('aria-hidden', 'true'); g.setAttribute('class', `ik ${s}`); l.setAttribute('d', LUKIS[s]); g.append(l);
+const NS = 'http://www.w3.org/2000/svg';
+function svg(kelas, laluan) {
+  const g = document.createElementNS(NS, 'svg'), l = document.createElementNS(NS, 'path');
+  g.setAttribute('viewBox', '0 0 24 24'); g.setAttribute('aria-hidden', 'true'); g.setAttribute('class', kelas); l.setAttribute('d', laluan); g.append(l);
   return g;
 }
+const ikon = (s) => svg(`ik ${s}`, LUKIS[s]);
+/* Ikon jenis kerja: padanan pertama dalam nama jenis */
+const JENIS = [
+  [/WhatsApp/, 'M12 3.5a8.5 8.5 0 0 0-7.3 12.8L3.5 20.5l4.3-1.1A8.5 8.5 0 1 0 12 3.5zM8.5 11h7M8.5 14h4'],
+  [/TikTok/, 'M13.5 4v11.2a3.6 3.6 0 1 1-3.6-3.6M13.5 4c.3 2.7 2 4.4 4.8 4.6'],
+  [/Threads/, 'M15.6 12a3.6 3.6 0 1 1-7.2 0 3.6 3.6 0 0 1 7.2 0zm0 0v1.4c0 3.4 4.4 2.8 4.4-1.6a8 8 0 1 0-3.2 6.6'],
+  [/Telegram/, 'M21 4 3 11l6 2.3L21 4l-3 16-6-5M9 13.3V19l3-4'],
+  [/cloud/i, 'M7 18a4.5 4.5 0 0 1-.4-9A6 6 0 0 1 18 10.2 4 4 0 0 1 17.5 18z'],
+  [/Mac/, 'M5 5h14v10H5zM2.5 19h19'],
+];
+const jubin = (jenis) => h('span', { class: 'jubin' }, svg('ik', (JENIS.find(([r]) => r.test(jenis)) || [0, 'M12 7v5l3 2M20.5 12a8.5 8.5 0 1 1-17 0 8.5 8.5 0 0 1 17 0z'])[1]));
 
 /* keadaan */
 let data = null, offline = false, skrin = 'jadual', hari = mulaHari(Date.now()), tapis = null, mesej = '';
@@ -55,15 +70,30 @@ async function muat() {
 
 /* skrin 1: jadual */
 const tag = (s, teks) => h('span', { class: `tag ${s}` }, teks || STATUS[s]);
-const PANAH = () => { const g = ikon('siap'); g.setAttribute('class', 'panah'); g.firstChild.setAttribute('d', 'm7 10 5 5 5-5'); return g; };
-function baris(a) {
-  return h('li', { class: 'baris' }, jamDua(a.masa), h('div', { class: 'butir' }, tag(a.status), h('h3', {}, a.nama), h('p', { class: 'meta' }, [a.jenis, a.nota].filter(Boolean).join('. '))));
-}
+const PANAH = () => svg('panah', 'm7 10 5 5 5-5');
+/* anak panah melekat pada perkataan akhir, tak jatuh seorang ke baris baru */
+const berpanah = (x) => { const i = x.lastIndexOf(' ') + 1; return [x.slice(0, i), h('span', { class: 'satu' }, x.slice(i), PANAH())]; };
+const isiBaris = (a, nota, s = a.status) => [h('time', {}, jam(a.masa)), jubin(a.jenis), h('div', { class: 'butir' }, h('h3', {}, a.nama), h('p', { class: 'meta' }, tag(s), ` · ${a.jenis}`), nota && h('p', { class: 'nota' }, nota))];
+const baris = (a) => h('li', { class: 'baris' }, isiBaris(a, jam24(a.nota)));
 /* Tugas yang jalan lebih 4 kali sehari jadi satu baris dalam setiap bahagian (dah siap, baki, akan datang). */
 function barisKumpul(k) {
-  const s = ['gagal', 'belum', 'akan', 'siap'].find((x) => k.some((a) => a.status === x));
-  return h('li', {}, h('details', { class: 'kumpul' }, h('summary', { class: 'baris' }, jamDua(k[0].masa), h('div', { class: 'butir' }, tag(s), h('h3', {}, k[0].nama), h('p', { class: 'meta' }, `${k[0].jenis}. ${k.length} kali${s === 'akan' ? ' lagi' : ''}, hingga ${jam(k.at(-1).masa)}`, PANAH()))),
-    h('ul', { class: 'anak' }, k.map((a) => h('li', {}, h('span', {}, jam(a.masa)), h('span', {}, a.nota), tag(a.status))))));
+  const s = UTAMA.find((x) => k.some((a) => a.status === x));
+  return h('li', {}, h('details', { class: 'kumpul' }, h('summary', { class: 'baris' }, isiBaris(k[0], berpanah(`${k.length} kali${s === 'akan' ? ' lagi' : ''}, hingga ${jam(k.at(-1).masa)}`), s)),
+    h('ul', { class: 'anak' }, k.map((a) => h('li', {}, h('span', {}, jam(a.masa)), h('span', {}, jam24(a.nota)), tag(a.status))))));
+}
+/* Corak jam di belakang panel. Setiap jejari = setengah jam, 6 pagi (kiri) ke 12 malam (kanan), menyala ikut status paling penting. */
+function corak(semua, hariIni) {
+  const g = document.createElementNS(NS, 'svg'), titik = (s, r) => `${(r * Math.cos(s)).toFixed(1)} ${(-r * Math.sin(s)).toFixed(1)}`;
+  const garis = (kelas, s, a, b, pudar) => { const l = document.createElementNS(NS, 'path'); l.setAttribute('class', kelas); l.setAttribute('d', `M${titik(s, a)}L${titik(s, b)}`); if (pudar) l.setAttribute('stroke-opacity', pudar); g.append(l); };
+  g.setAttribute('class', 'corak'); g.setAttribute('aria-hidden', 'true');
+  for (let i = 0; i <= 36; i++) for (let r = 66, n = 0; r < 420; r += 15, n++) garis('sinar', Math.PI * (1 - i / 36), r, r + 8, Math.max(.03, .15 - n * .012).toFixed(3));
+  for (let i = 0; i < 36; i++) {
+    const dari = hari + 6 * JAM + i * 30 * MIN, k = semua.filter((a) => a.masa >= dari && a.masa < dari + 30 * MIN), s = UTAMA.find((x) => k.some((a) => a.status === x));
+    for (const r of [35, 43, 51]) garis(`slot ${s || ''}`, Math.PI * (1 - (i + .5) / 36), r, r + 5.5);
+  }
+  const j = (Date.now() - hari) / JAM;
+  if (hariIni && j >= 6) garis('jarum', Math.PI * (1 - (j - 6) / 18), 0, 25);
+  return g;
 }
 function senaraiRata(bahagian, semua) {
   const kira = (id) => semua.filter((a) => a.tugas === id).length, dah = new Set();
@@ -100,17 +130,17 @@ function skrinJadual() {
     const siap = lepas.filter((a) => a.status === 'siap'), baki = lepas.filter((a) => a.status !== 'siap');
     if (siap.length) isi.push(h('details', { class: 'lipat', open: !baki.length && !depan.length }, h('summary', {}, `${siap.length} dah siap`, PANAH()), senaraiRata(siap, semua)));
     if (baki.length) isi.push(senaraiRata(baki, semua));
-    if (hari === hariIni) isi.push(h('p', { class: 'kini' }, h('strong', {}, h('span', { class: 'sr' }, 'Sekarang '), jam(Date.now()))));
+    if (hari === hariIni) isi.push(h('p', { class: 'kini' }, h('strong', {}, h('span', { class: 'sr' }, 'Sekarang '), jam(Date.now())), h('span', {}, depan.length ? `Seterusnya dalam ${lama(depan[0].masa - Date.now() + MIN - 1)}` : 'Tiada lagi hari ni')));
     if (depan.length) isi.push(senaraiRata(depan, semua));
   } else isi.push(h('p', { class: 'kosong' }, luar ? 'Tarikh ni di luar data terakhir. Muat semula bila ada internet.' : data.sumber.some((x) => !x.ok) ? 'Tiada kerja dalam data yang ada. Ada sumber yang tak dapat dibaca, jadi senarai ni mungkin tak lengkap.' : 'Tiada kerja berjadual pada hari ni.'));
-  return [h('div', { class: 'tajuk' }, h('h2', {}, tarikh(hari)), h('span', {}, beza === 0 ? 'Hari ni' : beza === 1 ? 'Esok' : beza === -1 ? 'Semalam' : '')), panel, $('amaran'), isi];
+  return [h('div', { class: 'tajuk' }, corak(semua, hari === hariIni), h('h2', {}, tarikh(hari)), h('span', {}, beza === 0 ? 'Hari ni' : beza === 1 ? 'Esok' : beza === -1 ? 'Semalam' : '')), panel, $('amaran'), isi];
 }
 
 /* skrin 2: kena buat */
 const kepalaPendek = (teks, sisi) => h('div', { class: 'tajuk pendek' }, h('h2', {}, teks), sisi && h('span', {}, sisi));
 function barisBuat(b, dah) {
   const tukar = () => { const s = siapSaya(); if (dah) delete s[b.id]; else s[b.id] = Date.now(); if (!simpan.tulis('dah-buat', JSON.stringify(s))) mesej = 'Tanda tak dapat disimpan dalam telefon ni.'; lukis(); };
-  return h('li', { class: `buat${dah ? ' dah' : ''}` }, h('div', { class: 'butir' }, h('h3', {}, b.tajuk), !dah && h('p', {}, b.langkah), h('p', { class: 'meta' }, h('span', { class: 'satu' }, `${bila(b.masa)}.`), ` ${b.sebab}`)),
+  return h('li', { class: `buat${dah ? ' dah' : ''}` }, h('div', { class: 'butir' }, h('h3', {}, b.tajuk), !dah && h('p', {}, jam24(b.langkah)), h('p', { class: 'meta' }, h('span', { class: 'satu' }, `${bila(b.masa)}.`), ` ${jam24(b.sebab)}`)),
     h('button', { type: 'button', class: 'tanda', onclick: tukar, 'aria-label': `${dah ? 'Batal tanda' : 'Dah buat'}: ${b.tajuk}` }, h('span', {}, dah ? 'Batal' : 'Dah buat')));
 }
 function skrinBuat() {
@@ -124,9 +154,9 @@ function skrinBuat() {
 /* skrin 3: tugas */
 const pasangan = (k, v) => h('div', {}, h('dt', {}, k), h('dd', {}, v));
 function barisTugas(t) {
-  return h('li', {}, h('details', { class: 'tugas' }, h('summary', {}, h('div', { class: 'butir' }, t.akhir ? tag(t.akhir.status) : h('span', { class: 'tag akan' }, 'Tiada rekod'), h('h3', {}, t.nama), h('p', { class: 'meta' }, t.jadual, PANAH()))),
+  return h('li', {}, h('details', { class: 'tugas' }, h('summary', {}, h('div', { class: 'butir' }, t.akhir ? tag(t.akhir.status) : h('span', { class: 'tag akan' }, 'Tiada rekod'), h('h3', {}, t.nama), h('p', { class: 'meta' }, berpanah(jam24(t.jadual))))),
     h('dl', {}, pasangan('Terakhir', t.akhir ? `${bila(t.akhir.masa)}, ${STATUS[t.akhir.status].toLowerCase()}` : 'Tiada rekod'),
-      pasangan('Seterusnya', !t.aktif ? 'Ditutup' : !t.seterusnya ? 'Tiada' : t.seterusnya > Date.now() ? bila(t.seterusnya) : `${bila(t.seterusnya)} (belum disahkan)`), t.nota && pasangan('Nota', t.nota))));
+      pasangan('Seterusnya', !t.aktif ? 'Ditutup' : !t.seterusnya ? 'Tiada' : t.seterusnya > Date.now() ? bila(t.seterusnya) : `${bila(t.seterusnya)} (belum disahkan)`), t.nota && pasangan('Nota', jam24(t.nota)))));
 }
 function skrinTugas() {
   const jenis = [...new Set(data.tugas.map((t) => t.jenis))], aktif = data.tugas.filter((t) => t.aktif), tutup = data.tugas.filter((t) => !t.aktif);
@@ -144,19 +174,20 @@ function amaran() {
   if (offline && data) a.push(['belum', 'Offline. Ini data terakhir dalam telefon.']);
   if (data) {
     for (const s of data.sumber) if (!s.ok) a.push(['gagal', `${s.nama} tak dapat dibaca. ${s.terakhir ? `Kali terakhir berjaya: ${bila(s.terakhir)}.` : 'Belum pernah berjaya dibaca.'}`]);
-    const lama = data.sumber.filter((s) => s.ok && s.terakhir && Date.now() - s.terakhir > 26 * JAM);
+    const basi = data.sumber.filter((s) => s.ok && s.terakhir && Date.now() - s.terakhir > 26 * JAM);
     if (Date.now() - data.dikemas > 26 * JAM) a.push(['belum', 'Data dah lebih sehari tak dikemas kini.']);
-    else for (const s of lama) a.push(['belum', `${s.nama}: data lama. Kali terakhir dibaca: ${bila(s.terakhir)}.`]);
+    else for (const s of basi) a.push(['belum', `${s.nama}: data lama. Kali terakhir dibaca: ${bila(s.terakhir)}.`]);
   }
   return a.map(([s, t]) => h('p', { class: `amaran ${s}` }, ikon(s), h('span', {}, t)));
 }
+const tulisDikemas = () => { const u = data && Date.now() - data.dikemas; $('dikemas').textContent = !data ? 'Data belum dapat dimuat' : u < MIN ? 'Data baru tadi' : `Data ${lama(u)} lepas`; };
 function lukis() {
   const isi = $('isi'), jalur = $('jalur'), geser = jalur.childElementCount ? jalur.scrollLeft : null;
   $('bar').hidden = !data;
   jalur.hidden = !data || skrin !== 'jadual';
   document.body.dataset.skrin = data ? skrin : 'tiada';
   $('amaran').replaceChildren(...amaran());
-  $('dikemas').replaceChildren(...(data ? [h('span', {}, 'Dikemas kini '), h('span', {}, `${mulaHari(data.dikemas) === mulaHari(Date.now()) ? 'hari ni' : tarikh(data.dikemas).split(', ')[1]}, ${jam(data.dikemas)}`)] : ['Data belum dapat dimuat']));
+  tulisDikemas();
   if (!data) {
     isi.replaceChildren(h('section', { class: 'sambung' }, h('h2', {}, 'Tak dapat muat data'), h('p', {}, 'Semak internet, kemudian cuba lagi.'), h('button', { class: 'utama', type: 'button', onclick: () => muat() }, 'Cuba lagi')));
     return;
@@ -185,5 +216,5 @@ document.addEventListener('visibilitychange', () => {
   const t = mulaHari(Date.now()); if (t !== hariTadi) { if (hari === hariTadi) hari = t; hariTadi = t; }
   muat();
 });
-setInterval(() => { if (!document.hidden && data && skrin === 'jadual' && !document.querySelector('details[open]')) lukis(); }, MIN);
+setInterval(() => { tulisDikemas(); if (!document.hidden && data && skrin === 'jadual' && !document.querySelector('details[open]')) lukis(); }, MIN);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { /* app tetap jalan tanpa mod offline */ });
