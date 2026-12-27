@@ -48,7 +48,8 @@ const JENIS = [
   [/cloud/i, 'M7 18a4.5 4.5 0 0 1-.4-9A6 6 0 0 1 18 10.2 4 4 0 0 1 17.5 18z'],
   [/Mac/, 'M5 5h14v10H5zM2.5 19h19'],
 ];
-const jubin = (jenis) => h('span', { class: 'jubin' }, svg('ik', (JENIS.find(([r]) => r.test(jenis)) || [0, 'M12 7v5l3 2M20.5 12a8.5 8.5 0 1 1-17 0 8.5 8.5 0 0 1 17 0z'])[1]));
+const ikonJenis = (jenis) => svg('ik', (JENIS.find(([r]) => r.test(jenis)) || [0, 'M12 7v5l3 2M20.5 12a8.5 8.5 0 1 1-17 0 8.5 8.5 0 0 1 17 0z'])[1]);
+
 
 /* keadaan */
 let data = null, offline = false, skrin = 'jadual', hari = mulaHari(Date.now()), tapis = null, tapisStok = null, mesej = '';
@@ -68,12 +69,40 @@ async function muat() {
   lukis();
 }
 
+/* Jadual satu hari: acara sebenar dan post stok pada tarikh anggarannya. */
+const acaraHari = (t) => [...data.acara, ...(data.stok || []).filter((x) => x.status === 'tunggu' && x.jangka > Date.now()).map((x) => ({ id: x.id, masa: x.jangka, nama: x.nama, jenis: 'Post TikTok', siri: x.jenis, cover: x.cover, status: 'akan', nota: 'Anggaran, belum dijadual' }))]
+  .filter((a) => a.masa >= t && a.masa < t + HARI).sort((a, b) => a.masa - b.masa);
+
 /* skrin 1: jadual */
 const tag = (s, teks) => h('span', { class: `tag ${s}` }, teks || STATUS[s]);
 const PANAH = () => svg('panah', 'm7 10 5 5 5-5');
 /* anak panah melekat pada perkataan akhir, tak jatuh seorang ke baris baru */
 const berpanah = (x) => { const i = x.lastIndexOf(' ') + 1; return [x.slice(0, i), h('span', { class: 'satu' }, x.slice(i), PANAH())]; };
-const isiBaris = (a, nota, s = a.status) => [h('time', {}, jam(a.masa)), jubin(a.jenis), h('div', { class: 'butir' }, h('h3', {}, a.nama), h('p', { class: 'meta' }, tag(s), ` · ${a.jenis}`), nota && h('p', { class: 'nota' }, nota))];
+/* kotak 60x80: cover sebenar, atau ikon bila tiada cover */
+function gambar(cover, ganti) {
+  const kotak = h('span', { class: 'jubin cover' }), ikonSahaja = () => { kotak.classList.remove('cover'); kotak.replaceChildren(ganti()); };
+  if (/^[0-9a-f]{12}$/.test(cover || '')) kotak.append(h('img', { src: `cover/${cover}.jpg`, alt: '', width: 60, height: 80, decoding: 'async', onerror: ikonSahaja }));
+  else ikonSahaja();
+  return kotak;
+}
+/* Kad untuk kerja yang tiada gambar: warna ikut bidang, ikon dan tajuk pendek. Post Threads tunjuk petikan teksnya. */
+const BIDANG = [['k-lain', /Linktree/], ['k-threads', /Threads|balas komen/], ['k-wa', /WhatsApp|Murpati|Lead|auto-reply|Follow-up/i], ['k-google', /Google|review/i], ['k-meta', /Meta Ads|Laporan|Digest|Markah/], ['k-tiktok', /TikTok|POV|Talking|RAW/], ['k-tele', /Telegram/]];
+const PENDEK = [[/auto-reply/i, 'Auto-reply'], [/Lead WhatsApp/, 'Report lead'], [/Threads KLIKI/, 'Post Threads'], [/TikTok KLIKI/, 'Post TikTok'], [/RAW Talking/, 'Talking head'], [/RAW POV|POV-\d/, 'RAW POV'], [/Linktree/, 'Sheet Linktree'],
+  [/Google Business.*review/, 'Balas review'], [/Google Business.*post/, 'Post Google'], [/Google Business/, 'Semak Google'], [/Google Review/, 'Google Review'], [/Report Content/, 'Report content'], [/Kira Content/, 'Kira content'], [/Isi Content/, 'Isi content'],
+  [/balas komen/, 'Balas komen'], [/channel Telegram/, 'Draf channel'], [/Kemas data/, 'Data jadual'], [/Peta Kerja/, 'Peta kerja'], [/Digest/, 'Digest ClickUp'], [/Laporan/, 'Laporan bulanan'], [/Meta Ads/, 'Meta Ads'], [/Report RAW/, 'Report RAW'], [/Walk-in/, 'Lead walk-in'], [/Markah/, 'Report markah'], [/follow-up/i, 'Follow-up']];
+function kad(nama, jenis) {
+  const bidang = /^(Post Threads|Status WhatsApp)$/.test(jenis) ? jenis : nama;
+  const teks = jenis === 'Post Threads' ? nama : PENDEK.find(([r]) => jenis !== 'Status WhatsApp' && r.test(nama))?.[1] || nama.replace(/^(Isnin|Selasa|Rabu|Khamis|Jumaat|Sabtu|Ahad) - /, '').replace(/\s*\(.*$/, '').split(' ').slice(0, 3).join(' ').replace('SPayLater', 'SPay Later');
+  return h('span', { class: `kad ${(BIDANG.find(([, r]) => r.test(bidang)) || ['k-lain'])[0]}${jenis === 'Post Threads' ? ' petik' : ''}`, 'aria-hidden': 'true' }, ikonJenis(/^Tugas|^Follow/.test(jenis) ? `${nama} Mac` : jenis), h('span', {}, teks));
+}
+/* muka setiap baris: cover sebenar dengan lambang platform, atau kad */
+const muka = (cover, nama, jenis) => h('span', { class: 'muka' }, gambar(cover, () => kad(nama, jenis)), cover && h('span', { class: 'lambang' }, ikonJenis(jenis)));
+/* platform untuk panel, titik hari dan baris: [nama, padanan jenis] */
+const PLATFORM = { tiktok: ['TikTok', /TikTok/], threads: ['Threads', /^Post Threads/], wa: ['WhatsApp', /WhatsApp/], tugas: ['Tugas', /./] };
+const platform = (a) => Object.keys(PLATFORM).find((k) => PLATFORM[k][1].test(a.jenis));
+/* Status hanya disebut bila perlu perhatian; yang siap ada dalam lipatan, yang akan jalan di bawah garis masa. */
+const isiBaris = (a, nota, s = a.status) => [h('time', {}, jam(a.masa)), muka(a.cover, a.nama, a.jenis),
+  h('div', { class: 'butir' }, h('h3', {}, a.nama), h('p', { class: 'meta' }, (s === 'gagal' || s === 'belum') && [tag(s), ' · '], a.jenis.replace(/^(Post|Status) /, ''), a.siri && s !== 'gagal' && s !== 'belum' && ` · ${STOK[a.siri][0]}`), nota && h('p', { class: 'nota' }, nota))];
 const baris = (a) => h('li', { class: 'baris' }, isiBaris(a, jam24(a.nota)));
 /* Tugas yang jalan lebih 4 kali sehari jadi satu baris dalam setiap bahagian (dah siap, baki, akan datang). */
 function barisKumpul(k) {
@@ -81,15 +110,15 @@ function barisKumpul(k) {
   return h('li', {}, h('details', { class: 'kumpul' }, h('summary', { class: 'baris' }, isiBaris(k[0], berpanah(`${k.length} kali${s === 'akan' ? ' lagi' : ''}, hingga ${jam(k.at(-1).masa)}`), s)),
     h('ul', { class: 'anak' }, k.map((a) => h('li', {}, h('span', {}, jam(a.masa)), h('span', {}, jam24(a.nota)), tag(a.status))))));
 }
-/* Corak jam di belakang panel. Setiap jejari = setengah jam, 6 pagi (kiri) ke 12 malam (kanan), menyala ikut status paling penting. */
-function corak(semua, mula, lengkung) {
+/* Corak jam di belakang panel. Setiap jejari = setengah jam, 6 pagi (kiri) ke 12 malam (kanan), menyala bila masanya dah lepas. */
+function corak(mula, lengkung) {
   const g = document.createElementNS(NS, 'svg'), titik = (s, r) => `${(r * Math.cos(s)).toFixed(1)} ${(-r * Math.sin(s)).toFixed(1)}`;
   const garis = (kelas, s, a, b, pudar) => { const l = document.createElementNS(NS, 'path'); l.setAttribute('class', kelas); l.setAttribute('d', `M${titik(s, a)}L${titik(s, b)}`); if (pudar) l.setAttribute('stroke-opacity', pudar); g.append(l); };
   g.setAttribute('class', 'corak'); g.setAttribute('aria-hidden', 'true');
   for (let i = 0; i <= 36; i++) for (let r = 66, n = 0; r < (!lengkung || (i > 1 && i < 35) ? 420 : i % 36 ? 170 : 0); r += 15, n++) garis('sinar', Math.PI * (1 - i / 36), r, r + 8, Math.max(.03, .15 - n * .012).toFixed(3));
   for (let i = 0; i < 36; i++) {
-    const dari = mula + 6 * JAM + i * 30 * MIN, k = semua.filter((a) => a.masa >= dari && a.masa < dari + 30 * MIN), s = UTAMA.find((x) => k.some((a) => a.status === x));
-    for (const r of [35, 43, 51]) garis(`slot ${s || ''}`, Math.PI * (1 - (i + .5) / 36), r, r + 5.5);
+    const lepas = mula + 6 * JAM + (i + 1) * 30 * MIN <= Date.now();
+    for (const r of [35, 43, 51]) garis(lepas ? 'slot lepas' : 'slot', Math.PI * (1 - (i + .5) / 36), r, r + 5.5);
   }
   const j = (Date.now() - mula) / JAM;
   if (j >= 6 && j < 24) garis('jarum', Math.PI * (1 - (j - 6) / 18), 0, 25);
@@ -108,39 +137,44 @@ function senaraiRata(bahagian, semua) {
 function lukisJalur() {
   const hariIni = mulaHari(Date.now()), butang = [];
   for (let t = data.mula; t < data.tamat; t += HARI) {
-    const p = pecah(t), gagal = data.acara.filter((a) => a.masa >= t && a.masa < t + HARI && a.status === 'gagal').length;
-    butang.push(h('button', { type: 'button', class: t < hariIni ? 'lepas' : null, 'aria-pressed': String(t === hari), 'aria-label': `${tarikh(t)}${gagal ? `, ${gagal} kerja gagal` : ''}`, onclick: () => { hari = t; tapis = null; lukis(); } },
-      h('span', {}, t === hariIni ? 'Hari ni' : HARI_P[p.w]), h('b', {}, String(p.h)), h('small', {}, gagal ? `${gagal} gagal` : '')));
+    const p = pecah(t), hariItu = acaraHari(t), gagal = hariItu.filter((a) => a.status === 'gagal').length;
+    const post = ['tiktok', 'threads', 'wa'].map((k) => [k, hariItu.filter((a) => platform(a) === k).length]);
+    butang.push(h('button', { type: 'button', class: t < hariIni ? 'lepas' : null, 'aria-pressed': String(t === hari), 'aria-label': `${tarikh(t)}, ${post.map(([k, n]) => `${n} ${PLATFORM[k][0]}`).join(', ')}${gagal ? `, ${gagal} kerja gagal` : ''}`, onclick: () => { hari = t; tapis = null; lukis(); } },
+      h('span', {}, t === hariIni ? 'Hari ni' : HARI_P[p.w]), h('b', {}, String(p.h)), h('small', {}, post.map(([k, n]) => h('i', { class: n ? `${k} ada` : k })))));
   }
   $('jalur').replaceChildren(...butang);
 }
 function skrinJadual() {
   const hariIni = mulaHari(Date.now()), beza = Math.round((hari - hariIni) / HARI);
-  const semua = data.acara.filter((a) => a.masa >= hari && a.masa < hari + HARI).map(kini);
+  const semua = acaraHari(hari).map(kini);
   const luar = hari < data.mula || hari >= data.tamat;
-  const panel = h('div', { class: 'panel', role: 'group', 'aria-label': 'Tapis ikut status' }, Object.keys(STATUS).map((s) => {
-    const n = semua.filter((a) => a.status === s).length;
-    return h('button', { type: 'button', class: n ? s : null, disabled: !n, 'aria-pressed': String(tapis === s), onclick: () => { tapis = tapis === s ? null : s; lukis(); } }, h('b', {}, String(n)), h('span', {}, STATUS[s]));
-  }));
+  const kira = (k) => semua.filter((a) => platform(a) === k).length;
+  if (tapis && !kira(tapis)) tapis = null;
+  const petak = (k, nama, n) => h('button', { type: 'button', class: k || 'semua', disabled: !!k && !n, 'aria-pressed': String(tapis === k), onclick: () => { tapis = k; lukis(); } }, h('b', {}, String(n)), h('span', {}, nama));
+  const panel = h('div', { class: 'panel', role: 'group', 'aria-label': 'Tapis ikut platform' }, petak(null, 'Semua', semua.length), Object.keys(PLATFORM).map((k) => petak(k, PLATFORM[k][0], kira(k))));
+  const papar = tapis ? semua.filter((a) => platform(a) === tapis) : semua;
   const isi = [];
-  if (tapis && !semua.some((a) => a.status === tapis)) tapis = null;
-  if (tapis) isi.push(h('ul', { class: 'rata' }, semua.filter((a) => a.status === tapis).map(baris)));
-  else if (semua.length) {
-    const lepas = semua.filter((a) => a.masa <= Date.now()), depan = semua.filter((a) => a.masa > Date.now());
+  if (papar.length) {
+    const lepas = papar.filter((a) => a.masa <= Date.now()), depan = papar.filter((a) => a.masa > Date.now());
     const siap = lepas.filter((a) => a.status === 'siap'), baki = lepas.filter((a) => a.status !== 'siap');
-    if (siap.length) isi.push(h('details', { class: 'lipat', open: !baki.length && !depan.length }, h('summary', {}, `${siap.length} dah siap`, PANAH()), senaraiRata(siap, semua)));
-    if (baki.length) isi.push(senaraiRata(baki, semua));
+    if (siap.length) isi.push(h('details', { class: 'lipat', open: !baki.length && !depan.length }, h('summary', {}, `${siap.length} dah siap`, PANAH()), senaraiRata(siap, papar)));
+    if (baki.length) isi.push(senaraiRata(baki, papar));
     if (hari === hariIni) isi.push(h('p', { class: 'kini' }, h('strong', {}, h('span', { class: 'sr' }, 'Sekarang '), jam(Date.now())), h('span', {}, depan.length ? `Seterusnya dalam ${lama(depan[0].masa - Date.now() + MIN - 1)}` : 'Tiada lagi hari ni')));
-    if (depan.length) isi.push(senaraiRata(depan, semua));
+    if (depan.length) isi.push(senaraiRata(depan, papar));
   } else isi.push(h('p', { class: 'kosong' }, luar ? 'Tarikh ni di luar data terakhir. Muat semula bila ada internet.' : data.sumber.some((x) => !x.ok) ? 'Tiada kerja dalam data yang ada. Ada sumber yang tak dapat dibaca, jadi senarai ni mungkin tak lengkap.' : 'Tiada kerja berjadual pada hari ni.'));
-  return [h('div', { class: 'tajuk' }, corak(semua, hari), h('h2', {}, tarikh(hari)), h('span', {}, beza === 0 ? 'Hari ni' : beza === 1 ? 'Esok' : beza === -1 ? 'Semalam' : '')), panel, $('amaran'), isi];
+  return [h('div', { class: 'tajuk' }, corak(hari), h('h2', {}, tarikh(hari)), h('span', {}, beza === 0 ? 'Hari ni' : beza === 1 ? 'Esok' : beza === -1 ? 'Semalam' : '')), panel, $('amaran'), isi];
 }
 
 /* skrin 2: kena buat */
+/* header pendek dengan corak jam hari ni; tajuk untuk pembaca skrin sahaja */
+function kepalaJam(teks) {
+  const hariIni = mulaHari(Date.now());
+  return h('div', { class: 'tajuk pendek jam' }, corak(hariIni, true), h('h2', { class: 'sr' }, teks));
+}
 const kepalaPendek = (teks, sisi) => h('div', { class: 'tajuk pendek' }, h('h2', {}, teks), sisi && h('span', {}, sisi));
 function barisBuat(b, dah) {
   const tukar = () => { const s = siapSaya(); if (dah) delete s[b.id]; else s[b.id] = Date.now(); if (!simpan.tulis('dah-buat', JSON.stringify(s))) mesej = 'Tanda tak dapat disimpan dalam telefon ni.'; lukis(); };
-  return h('li', { class: `buat${dah ? ' dah' : ''}` }, h('div', { class: 'butir' }, h('h3', {}, b.tajuk), !dah && h('p', {}, jam24(b.langkah)), h('p', { class: 'meta' }, h('span', { class: 'satu' }, `${bila(b.masa)}.`), ` ${jam24(b.sebab)}`)),
+  return h('li', { class: `buat${dah ? ' dah' : ''}` }, muka(b.cover, b.jenis === 'Status WhatsApp' ? b.sebab.split('. ')[0] : `${b.tajuk} ${b.sebab}`, b.jenis), h('div', { class: 'butir' }, h('h3', {}, b.tajuk), !dah && h('p', {}, jam24(b.langkah)), h('p', { class: 'meta' }, h('span', { class: 'satu' }, `${bila(b.masa)}.`), ` ${jam24(b.sebab)}`)),
     h('button', { type: 'button', class: 'tanda', onclick: tukar, 'aria-label': `${dah ? 'Batal tanda' : 'Dah buat'}: ${b.tajuk}` }, h('span', {}, dah ? 'Batal' : 'Dah buat')));
 }
 function skrinBuat() {
@@ -153,18 +187,27 @@ function skrinBuat() {
 
 /* skrin 3: tugas */
 const pasangan = (k, v) => h('div', {}, h('dt', {}, k), h('dd', {}, v));
+/* masa pertama dalam jadual, untuk lajur kiri dan susunan */
+const masaTugas = (t) => (jam24(t.jadual).match(/\d\d:\d\d/) || [''])[0];
+/* jadual tanpa jam bila jam tu dah ada di kiri */
+const jadualRingkas = (t) => { const x = jam24(t.jadual); return x.match(/\d\d:\d\d/g)?.length === 1 ? x.replace(/, \d\d:\d\d$/, '') : x; };
 function barisTugas(t) {
-  return h('li', {}, h('details', { class: 'tugas' }, h('summary', {}, h('div', { class: 'butir' }, t.akhir ? tag(t.akhir.status) : h('span', { class: 'tag akan' }, 'Tiada rekod'), h('h3', {}, t.nama), h('p', { class: 'meta' }, berpanah(jam24(t.jadual))))),
-    h('dl', {}, pasangan('Terakhir', t.akhir ? `${bila(t.akhir.masa)}, ${STATUS[t.akhir.status].toLowerCase()}` : 'Tiada rekod'),
-      pasangan('Seterusnya', !t.aktif ? 'Ditutup' : !t.seterusnya ? 'Tiada' : t.seterusnya > Date.now() ? bila(t.seterusnya) : `${bila(t.seterusnya)} (belum disahkan)`), t.nota && pasangan('Nota', jam24(t.nota)))));
+  const a = t.akhir, s = a?.status, ingat = a && s !== 'siap';
+  return h('li', {}, h('details', { class: 'tugas' }, h('summary', { class: 'baris' }, h('time', {}, masaTugas(t)), muka(t.cover, t.nama, t.jenis), h('div', { class: 'butir' }, h('h3', {}, t.nama),
+    h('p', { class: 'meta' }, ingat && [tag(s), ' · '], a ? [`${jadualRingkas(t)}, `, h('span', { class: 'satu' }, `${ingat ? 'kali terakhir' : 'terakhir jalan'} ${hb(a.masa)} ${jam(a.masa)}`, PANAH())] : berpanah(jadualRingkas(t))))),
+    h('dl', {}, pasangan('Terakhir', a ? `${bila(a.masa)}, ${STATUS[s].toLowerCase()}` : 'Tiada rekod'),
+      pasangan('Seterusnya', !t.aktif ? 'Ditutup' : !t.seterusnya ? 'Tiada' : t.seterusnya > Date.now() ? bila(t.seterusnya) : `${bila(t.seterusnya)} (belum disahkan)`),
+      /^Tugas /.test(t.jenis) && pasangan('Jalan di', t.jenis === 'Tugas cloud' ? 'Cloud' : 'Mac'), t.nota && pasangan('Nota', jam24(t.nota)))));
 }
 function skrinTugas() {
-  const jenis = [...new Set(data.tugas.map((t) => t.jenis))], aktif = data.tugas.filter((t) => t.aktif), tutup = data.tugas.filter((t) => !t.aktif);
-  const seksyen = (tajuk, n, l) => n > 0 && h('section', {}, h('h2', { class: 'sek' }, tajuk, ' ', h('span', {}, String(n))), h('ul', { class: 'rata' }, l));
-  return [kepalaPendek(`${aktif.length} tugas aktif`), $('amaran'),
-    jenis.map((j) => { const l = aktif.filter((t) => t.jenis === j); return seksyen(j, l.length, l.map(barisTugas)); }),
-    seksyen('Ditutup', tutup.length, tutup.map(barisTugas)),
-    seksyen('Sumber data', data.sumber.length, data.sumber.map((s) => h('li', { class: 'sumber' }, h('div', { class: 'butir' }, tag(s.ok ? 'siap' : 'gagal', s.ok ? 'Dapat dibaca' : 'Tak dapat dibaca'), h('h3', {}, s.nama), h('p', { class: 'meta' }, s.terakhir ? `Kali terakhir berjaya: ${bila(s.terakhir)}` : 'Belum pernah berjaya dibaca')))))];
+  const kumpulan = (t) => /^Tugas /.test(t.jenis) ? 'Tugas Claude' : t.jenis;
+  const urut = data.tugas.slice().sort((a, b) => masaTugas(a).localeCompare(masaTugas(b)) || (a.seterusnya || 0) - (b.seterusnya || 0));
+  const aktif = urut.filter((t) => t.aktif), tutup = urut.filter((t) => !t.aktif);
+  const seksyen = (tajuk, l) => l.length > 0 && h('section', {}, h('h2', { class: 'sek' }, tajuk, ' ', h('span', {}, String(l.length))), h('ul', { class: 'rata' }, l));
+  return [kepalaJam(`${aktif.length} tugas aktif`), $('amaran'),
+    [...new Set(data.tugas.map(kumpulan))].map((k) => seksyen(k, aktif.filter((t) => kumpulan(t) === k).map(barisTugas))),
+    seksyen('Ditutup', tutup.map(barisTugas)),
+    seksyen('Sumber data', data.sumber.map((x) => h('li', { class: 'baris' }, h('div', { class: 'butir' }, h('h3', {}, x.nama), h('p', { class: 'meta' }, tag(x.ok ? 'siap' : 'gagal', x.ok ? 'Dapat dibaca' : 'Tak dapat dibaca'), ' · ', x.terakhir ? `kali terakhir ${hb(x.terakhir)} ${jam(x.terakhir)}` : 'belum pernah berjaya')))))];
 }
 
 /* skrin 4: stok post yang menunggu giliran */
@@ -177,35 +220,28 @@ const STOK = {
 const STATUS_STOK = { tunggu: ['akan', 'Menunggu'], gagal: ['gagal', 'Gagal'], luput: ['belum', 'Dah luput'], hilang: ['belum', 'Fail tak dijumpai'] };
 const hb = (t) => { const p = pecah(t); return `${p.h} ${BULAN[p.b]}`; };
 /* Cover sebenar. Kalau gambar tak dapat dimuat, ikon jenis ganti tempatnya. */
-function gambarStok(x) {
-  const kotak = h('span', { class: 'jubin cover' }), ikonJenis = () => kotak.replaceChildren(svg('ik', STOK[x.jenis][1]));
-  if (/^[0-9a-f]{12}$/.test(x.cover || '')) kotak.append(h('img', { src: `cover/${x.cover}.jpg`, alt: '', width: 60, height: 80, decoding: 'async', onerror: ikonJenis }));
-  else ikonJenis();
-  return kotak;
-}
 function barisStok(x) {
   const [warna, teks] = STATUS_STOK[x.status], takSempat = x.status === 'tunggu' && x.tamat && !x.jangka;
   const amaranStok = takSempat ? tag('belum', 'Tak sempat naik') : x.status !== 'tunggu' && tag(warna, teks);
-  return h('li', { class: 'baris stok' }, h('time', {}, x.jangka ? hb(x.jangka) : 'Tiada slot'), gambarStok(x), h('div', { class: 'butir' }, h('h3', {}, x.nama),
+  return h('li', { class: 'baris stok' }, h('time', {}, x.jangka ? hb(x.jangka) : 'Tiada slot'), gambar(x.cover, () => svg('ik', STOK[x.jenis][1])), h('div', { class: 'butir' }, h('h3', {}, x.nama),
     h('p', { class: 'meta' }, amaranStok, amaranStok && ' · ', STOK[x.jenis][0], x.jangka ? `, ${jam(x.jangka)}` : ''),
     x.tamat && h('p', { class: 'nota' }, `Guna sampai ${hb(x.tamat)}`)));
 }
 /* "Hari ni" atau "Esok" di depan tarikh yang dekat */
 const hinggaBila = (t) => { const b = Math.round((mulaHari(t) - mulaHari(Date.now())) / HARI); return `${b === 0 ? 'Hari ni, ' : b === 1 ? 'Esok, ' : ''}${tarikh(t)}`; };
 function skrinStok() {
-  const hariIni = mulaHari(Date.now()), semua = data.stok;
-  const kepala = h('div', { class: 'tajuk pendek jam' }, corak(data.acara.filter((a) => a.masa >= hariIni && a.masa < hariIni + HARI).map(kini), hariIni, true), h('h2', { class: 'sr' }, 'Stok'));
+  const semua = data.stok, kepala = kepalaJam('Stok');
   if (!semua) return [kepala, $('amaran'), h('p', { class: 'kosong' }, 'Data stok belum ada. Ia masuk bila data dikemas kini.')];
   const guna = (j) => semua.filter((x) => x.jenis === j);
   if (tapisStok && !guna(tapisStok).length) tapisStok = null;
   const ringkas = Object.keys(STOK).filter((j) => guna(j).length || STOK[j][2]).map((j) => {
     const l = guna(j), n = l.filter((x) => x.status === 'tunggu').length, akhir = Math.max(0, ...l.map((x) => x.jangka || 0));
     return h('li', {}, h('button', { type: 'button', class: 'baris', disabled: !l.length, 'aria-pressed': String(tapisStok === j), onclick: () => { tapisStok = tapisStok === j ? null : j; lukis(); } },
-      h('span', { class: 'jubin' }, svg('ik', STOK[j][1])), h('span', { class: 'butir' }, h('b', {}, akhir ? hinggaBila(akhir) : n ? 'Belum ada slot' : 'Dah habis'),
+      h('span', { class: 'muka kecil' }, gambar(l.find((x) => x.cover)?.cover, () => svg('ik', STOK[j][1]))), h('span', { class: 'butir' }, h('b', {}, akhir ? hinggaBila(akhir) : n ? 'Belum ada slot' : 'Dah habis'),
         h('span', { class: 'meta' }, n > 0 && n < STOK[j][2] && [tag('belum', 'Stok rendah'), ' · '], `${STOK[j][0]} · ${n} post menunggu`))));
   });
   const threads = data.acara.filter((a) => a.jenis === 'Post Threads' && kini(a).status === 'akan');
-  ringkas.push(h('li', { class: 'baris' }, jubin('Threads'), h('div', { class: 'butir' }, h('b', {}, threads.length ? hinggaBila(threads.at(-1).masa) : 'Belum ada jadual'), h('span', { class: 'meta' }, `Threads · ${threads.length} post dah dijadual`))));
+  ringkas.push(h('li', { class: 'baris' }, h('span', { class: 'muka kecil' }, h('span', { class: 'jubin' }, h('span', { class: 'kad k-threads' }, ikonJenis('Threads')))), h('div', { class: 'butir' }, h('b', {}, threads.length ? hinggaBila(threads.at(-1).masa) : 'Belum ada jadual'), h('span', { class: 'meta' }, `Threads · ${threads.length} post dah dijadual`))));
   const senarai = tapisStok ? guna(tapisStok) : semua;
   return [kepala, $('amaran'),
     h('section', {}, h('h2', { class: 'sek' }, 'Stok sampai bila'), h('ul', { class: 'rata sampai' }, ringkas)),

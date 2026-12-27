@@ -25,7 +25,8 @@ const tulis = (f, teks, mode) => { const t = `${f}.tmp`; fs.writeFileSync(t, tek
 /* ---------- masa (Asia/Kuala_Lumpur, tiada DST) ---------- */
 const kl = (t) => { const d = new Date(t + KL); return { y: d.getUTCFullYear(), b: d.getUTCMonth(), h: d.getUTCDate(), w: d.getUTCDay(), j: d.getUTCHours(), m: d.getUTCMinutes() }; };
 const mulaHari = (t) => Math.floor((t + KL) / HARI) * HARI - KL;
-const AWAL = mulaHari(KINI) - LEPAS * HARI, AKHIR = mulaHari(KINI) + (DEPAN + 1) * HARI;
+const AWAL = mulaHari(KINI) - LEPAS * HARI;
+let AKHIR = mulaHari(KINI) + (DEPAN + 1) * HARI; // dipanjangkan sampai hari terakhir stok, paling jauh 45 hari
 const NAMA_HARI = ['Ahad', 'Isnin', 'Selasa', 'Rabu', 'Khamis', 'Jumaat', 'Sabtu'];
 const waktu = (j, m) => `${j % 12 || 12}:${String(m).padStart(2, '0')} ${j < 12 ? 'pagi' : j < 14 ? 'tengah hari' : j < 19 ? 'petang' : 'malam'}`;
 const jamKL = (t) => { const k = kl(t); return waktu(k.j, k.m); };
@@ -139,7 +140,7 @@ const ayatSkrip = (s) => `${s.hari?.setiap ? `Setiap ${s.hari.setiap} hari` : s.
 function bacaStok(tetapan) {
   const f = tetapan.giliran?.replace(/^~/, os.homedir()), l = f && baca(f, null);
   if (!Array.isArray(l)) throw new Error('giliran.json tak dijumpai');
-  return l.map((v) => ({ nama: v.nama, jenis: v.jenis, status: v.status, masa: v.masa, masuk: v.masuk, mula: v.mula, tamat: v.tamat, pada: v.pada, cover: v.cover, ada: (v.gambar || [v.video]).every((g) => g && fs.existsSync(g)) }));
+  return l.map((v) => ({ nama: v.nama, jenis: v.jenis, status: v.status, masa: v.masa, masuk: v.masuk, mula: v.mula, tamat: v.tamat, pada: v.pada, cover: v.cover, post: v.post_id, ada: (v.gambar || [v.video]).every((g) => g && fs.existsSync(g)) }));
 }
 /* Cover kecil 180x240 untuk app. Nama fail ikut cover dan masa ia diubah; yang tak dipakai lagi dibuang. */
 const KAD = path.join(path.dirname(KELUAR), 'cover');
@@ -148,7 +149,7 @@ function janaCover(l) {
   fs.mkdirSync(KAD, { recursive: true });
   for (const v of l) {
     v.kad = null;
-    if (!v.cover || !['tunggu', 'gagal'].includes(v.status)) continue;
+    if (!v.cover || (!v.tetap && !['tunggu', 'gagal'].includes(v.status) && !(v.post && Date.parse(`${v.masa}+08:00`) >= AWAL))) continue;
     try {
       const nama = cincang(`${v.cover}@${fs.statSync(v.cover).mtimeMs}`), f = path.join(KAD, `${nama}.jpg`);
       if (!fs.existsSync(f)) {
@@ -161,6 +162,7 @@ function janaCover(l) {
   }
   for (const f of fs.readdirSync(KAD)) if (/^[0-9a-f]{12}\.jpg(\.tmp)?$/.test(f) && !guna.has(f)) fs.rmSync(path.join(KAD, f));
 }
+const namaStok = (v) => v.jenis === 'slide' ? v.nama.replace(/^\d\d /, '') : v.nama, jenisStok = (v) => ['th', 'pov', 'slide'].includes(v.jenis) ? v.jenis : 'lain';
 /* Anggar slot setiap post ikut peraturan pilih() dalam tiktok.py: satu talking head, satu POV dan satu slide sehari.
    Slide ganti slot yang kosong. Slide dibuat baru bila habis, jadi jenis lain tak ambil slot slide. */
 const SLOT = [['14:00', 'th'], ['16:30', 'pov'], ['20:30', 'slide']];
@@ -180,7 +182,7 @@ function binaStok(l) {
     }
   }
   return l.filter((v) => v.status === 'tunggu' || v.status === 'gagal').map((v) => ({
-    id: v.nama, nama: v.jenis === 'slide' ? v.nama.replace(/^\d\d /, '') : v.nama, jenis: ['th', 'pov', 'slide'].includes(v.jenis) ? v.jenis : 'lain',
+    id: v.nama, nama: namaStok(v), jenis: jenisStok(v),
     status: v.status === 'gagal' ? 'gagal' : v.tamat && v.tamat < hariIni ? 'luput' : v.ada ? 'tunggu' : 'hilang',
     cover: v.kad || null, jangka: jangka.get(v) || null, tamat: v.tamat ? Date.parse(`${v.tamat}T00:00:00+08:00`) : null,
   })).sort((a, b) => (a.jangka || Infinity) - (b.jangka || Infinity) || a.nama.localeCompare(b.nama));
@@ -218,6 +220,8 @@ function gabungSimpanan(simpan, tetapan) {
 function bina(simpan) {
   const acara = [], tugas = [], buat = [];
   const mac = simpan.mac?.data, sejakMac = simpan.mac?.terakhir;
+  const stok = binaStok(simpan.stok?.data || []), hujung = Math.max(0, ...stok.map((x) => x.jangka || 0));
+  if (hujung) AKHIR = Math.max(AKHIR, Math.min(mulaHari(hujung) + HARI, mulaHari(KINI) + 45 * HARI));
   const tambah = (a) => { if (a.masa >= AWAL && a.masa < AKHIR) acara.push(a); };
 
   for (const t of mac?.tugas || []) {
@@ -272,17 +276,18 @@ function bina(simpan) {
 
   const z = simpan.zernio;
   for (const p of z?.data?.posts || []) {
-    const masa = Date.parse(p.masa), jenis = p.platform === 'tiktok' ? 'Post TikTok' : 'Post Threads', nama = baris1(p.teks);
+    const masa = Date.parse(p.masa), jenis = p.platform === 'tiktok' ? 'Post TikTok' : 'Post Threads', g = p.platform === 'tiktok' && (simpan.stok?.data || []).find((v) => v.post === p.id), nama = g ? namaStok(g) : baris1(p.teks);
     const st = { published: 'siap', failed: 'gagal', partial: 'gagal', cancelled: null, draft: null }[p.status];
     if (st === null) continue;
     const status = st || (p.status === 'scheduled' && masa > z.terakhir ? 'akan' : 'belum');
-    tambah({ id: p.id, masa, nama, jenis, status, nota: status === 'gagal' ? 'Post tak naik' : status === 'belum' ? 'Belum ada bukti post dah naik' : '' });
+    tambah({ id: p.id, masa, nama, jenis, status, ...(g ? { siri: jenisStok(g), cover: g.kad || null } : {}), nota: status === 'gagal' ? 'Post tak naik' : status === 'belum' ? 'Belum ada bukti post dah naik' : '' });
     if (status === 'gagal' && masa >= AWAL) buat.push({ id: p.id, tajuk: `${jenis} tak naik`, sebab: nama, langkah: 'Semak dan cuba semula dalam Zernio.', masa, jenis });
   }
 
   const mp = simpan.murpati, jenisW = 'Status WhatsApp';
   const kumpul = new Map();
   for (const p of mp?.data?.posts || []) { const k = `${p.nama}@${Math.floor(Date.parse(p.masa) / MIN)}`; (kumpul.get(k) || kumpul.set(k, []).get(k)).push(p); }
+  const kadStatus = (nama) => simpan.kadStatus?.find((x) => new RegExp(x.padan, 'i').test(nama))?.kad || null;
   const hantar = [...kumpul.entries()].map(([id, ps]) => {
     const masa = Date.parse(ps[0].masa), gagal = ps.filter((p) => p.status === 'not_sent' || p.status === 'failed');
     const status = gagal.length ? 'gagal' : ps.every((p) => p.status === 'posted') ? 'siap' : masa > mp.terakhir ? 'akan' : 'belum';
@@ -290,18 +295,18 @@ function bina(simpan) {
     return { id, masa, nama: ps[0].nama, jadual: ps[0].jadual, status, gagal, sebab: gagal[0]?.sebab || '', nota: gagal.length ? `Tak keluar: ${dan(gagal.map((p) => p.outlet))}` : outlet };
   }).sort((a, b) => a.masa - b.masa);
   for (const h of hantar) {
-    tambah({ id: h.id, masa: h.masa, nama: h.nama, jenis: jenisW, tugas: h.jadual, status: h.status, nota: h.nota });
-    if (h.status === 'gagal' && KINI - h.masa < HARI) buat.push({ id: h.id, tajuk: 'Post status WhatsApp dari phone', sebab: `${h.nama}. ${h.nota}${h.sebab ? `. ${h.sebab}` : ''}`, langkah: 'Naikkan status ni terus dari phone outlet.', masa: h.masa, jenis: jenisW });
+    tambah({ id: h.id, masa: h.masa, nama: h.nama, jenis: jenisW, cover: kadStatus(h.nama), tugas: h.jadual, status: h.status, nota: h.nota });
+    if (h.status === 'gagal' && KINI - h.masa < HARI) buat.push({ id: h.id, tajuk: 'Post status WhatsApp dari phone', sebab: `${h.nama}. ${h.nota}${h.sebab ? `. ${h.sebab}` : ''}`, langkah: 'Naikkan status ni terus dari phone outlet.', masa: h.masa, jenis: jenisW, cover: kadStatus(h.nama) });
   }
   for (const s of mp?.data?.jadual || []) {
     const [j, m] = s.jam.split(':'), c = cron(`${+m} ${+j} * * ${s.hari.map((x) => x % 7).join(',')}`);
     for (const t of s.aktif ? kejadian(c, Math.max(AWAL, mp.sejak), AKHIR) : []) {
       if (hantar.some((h) => h.jadual === s.id && Math.abs(h.masa - t) < 2 * JAM)) continue;
       const akan = t > mp.terakhir;
-      tambah({ id: `${s.id}@${t}`, masa: t, nama: s.nama, jenis: jenisW, tugas: s.id, status: akan ? 'akan' : 'belum', nota: akan ? dan(s.outlet) : 'Tiada rekod status ni dihantar' });
+      tambah({ id: `${s.id}@${t}`, masa: t, nama: s.nama, jenis: jenisW, cover: kadStatus(s.nama), tugas: s.id, status: akan ? 'akan' : 'belum', nota: akan ? dan(s.outlet) : 'Tiada rekod status ni dihantar' });
     }
     const akhir = hantar.filter((h) => h.jadual === s.id && h.masa <= KINI).at(-1);
-    tugas.push({ id: s.id, nama: s.nama, jenis: jenisW, aktif: s.aktif, jadual: ayat(c), nota: dan(s.outlet), akhir: akhir ? { masa: akhir.masa, status: akhir.status } : null, seterusnya: s.aktif ? kejadian(c, KINI, KINI + 8 * HARI)[0] ?? null : null });
+    tugas.push({ id: s.id, nama: s.nama, jenis: jenisW, cover: kadStatus(s.nama), aktif: s.aktif, jadual: ayat(c), nota: dan(s.outlet), akhir: akhir ? { masa: akhir.masa, status: akhir.status } : null, seterusnya: s.aktif ? kejadian(c, KINI, KINI + 8 * HARI)[0] ?? null : null });
   }
 
   const fu = simpan.followup;
@@ -319,7 +324,7 @@ function bina(simpan) {
   return bersihSemua({
     v: 1, dikemas: KINI, mula: AWAL, tamat: AKHIR,
     sumber: Object.entries(NAMA_SUMBER).map(([id, nama]) => ({ id, nama, ok: !!simpan[id]?.ok, terakhir: simpan[id]?.terakhir || null, ralat: simpan[id]?.ralat || (simpan[id] ? '' : 'belum pernah dibaca') })),
-    acara: samar(acara), tugas: samar(tugas), buat: samar(buat), stok: samar(binaStok(simpan.stok?.data || [])),
+    acara: samar(acara), tugas: samar(tugas), buat: samar(buat), stok: samar(stok),
   });
 }
 
@@ -353,7 +358,9 @@ const tetapan = baca(path.join(SUMBER, 'tetapan.json'), {});
     const nama = Object.fromEntries((simpan.mac?.data?.tugas || []).map((t) => [t.id, t.nama]));
     console.log(JSON.stringify((simpan.mac?.data?.larian || []).filter((l) => l.mula >= AWAL && l.selesai && l.perlu && !simpan.tindakan?.[l.id]).map((l) => ({ id: l.id, tugas: nama[l.tugas], mula: new Date(l.mula).toISOString(), perlu: l.perlu })), null, 1));
   } else {
-    if (simpan.stok?.ok) janaCover(simpan.stok.data);
+    // design status WhatsApp: dipadan ikut nama, senarai dalam tetapan.json
+    const status = (tetapan.gambarStatus || []).map((x) => ({ padan: x.padan, cover: x.fail.replace(/^~/, os.homedir()), tetap: true }));
+    if (simpan.stok?.ok) { janaCover([...simpan.stok.data, ...status]); simpan.kadStatus = status.filter((x) => x.kad).map(({ padan, kad }) => ({ padan, kad })); }
     tulis(fs1, JSON.stringify(simpan), 0o600);
     const data = bina(simpan);
     tulis(KELUAR, JSON.stringify(data));

@@ -1,6 +1,6 @@
 // Origin github.io dikongsi dengan app KLIKI lain: hanya sentuh cache berawalan 'jadual-kliki-'.
 const AWALAN = 'jadual-kliki-';
-const CACHE = `${AWALAN}v9`; // naikkan nombor setiap kali fail app berubah
+const CACHE = `${AWALAN}v10`; // naikkan nombor setiap kali fail app berubah
 const FAIL = ['./', 'index.html', 'gaya.css', 'app.js', 'manifest.webmanifest', 'fon/inter.ttf', 'ikon/ikon-180.png', 'ikon/ikon-192.png', 'ikon/ikon-512.png'];
 
 self.addEventListener('install', (e) => {
@@ -35,7 +35,7 @@ async function rangkaianDulu(req, kunci, had) {
   } finally { clearTimeout(jam); }
 }
 
-// Cover stok: nama fail bertukar bila gambar bertukar, jadi simpanan sentiasa sah. Simpan 80 terbaru.
+// Cover: nama fail bertukar bila gambar bertukar, jadi simpanan sentiasa sah. Simpan 120 terbaru.
 async function cover(req, kunci) {
   const c = await caches.open(CACHE), ada = await c.match(kunci);
   if (ada) return ada;
@@ -43,7 +43,7 @@ async function cover(req, kunci) {
   if (r.ok) {
     await c.put(kunci, r.clone());
     const semua = (await c.keys()).filter((k) => k.url.includes('/cover/'));
-    await Promise.all(semua.slice(0, Math.max(0, semua.length - 80)).map((k) => c.delete(k)));
+    await Promise.all(semua.slice(0, Math.max(0, semua.length - 120)).map((k) => c.delete(k)));
   }
   return r;
 }
