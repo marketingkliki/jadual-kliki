@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Baca semua sumber, gabung ke data.json. Fail tu PUBLIC: jangan masukkan data customer. Baca sahaja: tak pernah ubah mana-mana jadual.
 //   node tools/kemas.mjs              kemas kini data.json
-//   node tools/kemas.mjs --push       kemas kini, commit dan push data.json sahaja
+//   node tools/kemas.mjs --push       kemas kini, commit dan push data.json dan cover/ sahaja
 //   node tools/kemas.mjs --perlu      senarai larian yang tunggu tindakan (untuk diringkaskan)
 import fs from 'node:fs';
 import os from 'node:os';
@@ -79,7 +79,7 @@ let ditapis = 0;
 const CORAK = [/\b\d{15}\b/g, /\+?6?0?1\d(?:[ -]?\d){7,8}\b/g, /[\w.+-]+@[\w-]+\.[\w.]+/g];
 const bersih = (s) => CORAK.reduce((a, r) => a.replace(r, () => { ditapis++; return '[dibuang]'; }), String(s ?? ''));
 const bersihSemua = (o) => typeof o === 'string' ? bersih(o) : Array.isArray(o) ? o.map(bersihSemua)
-  : o && typeof o === 'object' ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, k === 'id' || k === 'tugas' ? v : bersihSemua(v)])) : o;
+  : o && typeof o === 'object' ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, k === 'id' || k === 'tugas' || k === 'cover' ? v : bersihSemua(v)])) : o;
 const baris1 = (s, n = 90) => { const b = String(s || '').split('\n')[0].trim(); return b.length > n ? `${b.slice(0, n).replace(/\s+\S*$/, '')}…` : b; };
 
 /* ---------- sumber 1: tugas Claude dalam Mac ---------- */
@@ -139,7 +139,27 @@ const ayatSkrip = (s) => `${s.hari?.setiap ? `Setiap ${s.hari.setiap} hari` : s.
 function bacaStok(tetapan) {
   const f = tetapan.giliran?.replace(/^~/, os.homedir()), l = f && baca(f, null);
   if (!Array.isArray(l)) throw new Error('giliran.json tak dijumpai');
-  return l.map((v) => ({ nama: v.nama, jenis: v.jenis, status: v.status, masa: v.masa, masuk: v.masuk, mula: v.mula, tamat: v.tamat, pada: v.pada, ada: (v.gambar || [v.video]).every((g) => g && fs.existsSync(g)) }));
+  return l.map((v) => ({ nama: v.nama, jenis: v.jenis, status: v.status, masa: v.masa, masuk: v.masuk, mula: v.mula, tamat: v.tamat, pada: v.pada, cover: v.cover, ada: (v.gambar || [v.video]).every((g) => g && fs.existsSync(g)) }));
+}
+/* Cover kecil 180x240 untuk app. Nama fail ikut cover dan masa ia diubah; yang tak dipakai lagi dibuang. */
+const KAD = path.join(path.dirname(KELUAR), 'cover');
+function janaCover(l) {
+  const sips = (...a) => execFileSync('/usr/bin/sips', a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }), guna = new Set();
+  fs.mkdirSync(KAD, { recursive: true });
+  for (const v of l) {
+    v.kad = null;
+    if (!v.cover || !['tunggu', 'gagal'].includes(v.status)) continue;
+    try {
+      const nama = cincang(`${v.cover}@${fs.statSync(v.cover).mtimeMs}`), f = path.join(KAD, `${nama}.jpg`);
+      if (!fs.existsSync(f)) {
+        const [w, t] = sips('-g', 'pixelWidth', '-g', 'pixelHeight', v.cover).match(/(?<=pixel\w+: )\d+/g).map(Number);
+        sips(...(w * 4 > t * 3 ? ['--resampleHeight', '240'] : ['--resampleWidth', '180']), '-c', '240', '180', '-s', 'format', 'jpeg', '-s', 'formatOptions', '60', v.cover, '--out', `${f}.tmp`);
+        fs.renameSync(`${f}.tmp`, f);
+      }
+      v.kad = nama; guna.add(`${nama}.jpg`);
+    } catch { /* tiada cover: app papar ikon */ }
+  }
+  for (const f of fs.readdirSync(KAD)) if (/^[0-9a-f]{12}\.jpg(\.tmp)?$/.test(f) && !guna.has(f)) fs.rmSync(path.join(KAD, f));
 }
 /* Anggar slot setiap post ikut peraturan pilih() dalam tiktok.py: satu talking head, satu POV dan satu slide sehari.
    Slide ganti slot yang kosong. Slide dibuat baru bila habis, jadi jenis lain tak ambil slot slide. */
@@ -162,7 +182,7 @@ function binaStok(l) {
   return l.filter((v) => v.status === 'tunggu' || v.status === 'gagal').map((v) => ({
     id: v.nama, nama: v.jenis === 'slide' ? v.nama.replace(/^\d\d /, '') : v.nama, jenis: ['th', 'pov', 'slide'].includes(v.jenis) ? v.jenis : 'lain',
     status: v.status === 'gagal' ? 'gagal' : v.tamat && v.tamat < hariIni ? 'luput' : v.ada ? 'tunggu' : 'hilang',
-    jangka: jangka.get(v) || null, tamat: v.tamat ? Date.parse(`${v.tamat}T00:00:00+08:00`) : null,
+    cover: v.kad || null, jangka: jangka.get(v) || null, tamat: v.tamat ? Date.parse(`${v.tamat}T00:00:00+08:00`) : null,
   })).sort((a, b) => (a.jangka || Infinity) - (b.jangka || Infinity) || a.nama.localeCompare(b.nama));
 }
 
@@ -307,7 +327,7 @@ function bina(simpan) {
 const cincang = (s) => createHash('sha256').update(s).digest('hex').slice(0, 12);
 const samar = (l) => l.map((x) => ({ ...x, id: cincang(x.id), ...(x.tugas ? { tugas: cincang(x.tugas) } : {}) }));
 
-/* ---------- push: hanya data.json, dan hanya kalau tiada fail mentah dalam repo ---------- */
+/* ---------- push: hanya data.json dan cover/, dan hanya kalau tiada fail mentah dalam repo ---------- */
 function push() {
   const git = (...a) => execFileSync('git', ['-C', AKAR, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   let akarGit = ''; try { akarGit = git('rev-parse', '--show-toplevel'); } catch { /* bukan repo */ }
@@ -315,8 +335,9 @@ function push() {
   const dijejak = git('ls-files').split('\n').filter(Boolean);
   const haram = dijejak.filter((f) => /^(\.kunci|sumber\/)/.test(f));
   if (haram.length) throw new Error(`Dibatalkan: fail sulit dijejak Git: ${haram.join(', ')}`);
-  git('add', '--', 'data.json');
-  git('commit', '-m', 'Kemas kini data', '--', 'data.json');
+  const laluan = ['data.json', ...(git('ls-files', '--', 'cover') || (fs.existsSync(KAD) && fs.readdirSync(KAD).length) ? ['cover'] : [])];
+  git('add', '-A', '--', ...laluan);
+  git('commit', '-m', 'Kemas kini data', '--', ...laluan);
   git('push');
   console.log('Data dah dipush.');
 }
@@ -332,6 +353,7 @@ const tetapan = baca(path.join(SUMBER, 'tetapan.json'), {});
     const nama = Object.fromEntries((simpan.mac?.data?.tugas || []).map((t) => [t.id, t.nama]));
     console.log(JSON.stringify((simpan.mac?.data?.larian || []).filter((l) => l.mula >= AWAL && l.selesai && l.perlu && !simpan.tindakan?.[l.id]).map((l) => ({ id: l.id, tugas: nama[l.tugas], mula: new Date(l.mula).toISOString(), perlu: l.perlu })), null, 1));
   } else {
+    if (simpan.stok?.ok) janaCover(simpan.stok.data);
     tulis(fs1, JSON.stringify(simpan), 0o600);
     const data = bina(simpan);
     tulis(KELUAR, JSON.stringify(data));

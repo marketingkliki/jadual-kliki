@@ -176,9 +176,16 @@ const STOK = {
 };
 const STATUS_STOK = { tunggu: ['akan', 'Menunggu'], gagal: ['gagal', 'Gagal'], luput: ['belum', 'Dah luput'], hilang: ['belum', 'Fail tak dijumpai'] };
 const hb = (t) => { const p = pecah(t); return `${p.h} ${BULAN[p.b]}`; };
+/* Cover sebenar. Kalau gambar tak dapat dimuat, ikon jenis ganti tempatnya. */
+function gambarStok(x) {
+  const kotak = h('span', { class: 'jubin cover' }), ikonJenis = () => kotak.replaceChildren(svg('ik', STOK[x.jenis][1]));
+  if (/^[0-9a-f]{12}$/.test(x.cover || '')) kotak.append(h('img', { src: `cover/${x.cover}.jpg`, alt: '', width: 60, height: 80, decoding: 'async', onerror: ikonJenis }));
+  else ikonJenis();
+  return kotak;
+}
 function barisStok(x) {
   const [warna, teks] = STATUS_STOK[x.status], takSempat = x.status === 'tunggu' && x.tamat && !x.jangka;
-  return h('li', { class: 'baris' }, h('span', { class: 'jubin' }, svg('ik', STOK[x.jenis][1])), h('div', { class: 'butir' }, h('h3', {}, x.nama),
+  return h('li', { class: 'baris' }, gambarStok(x), h('div', { class: 'butir' }, h('h3', {}, x.nama),
     h('p', { class: 'meta' }, tag(takSempat ? 'belum' : warna, takSempat ? 'Tak sempat naik' : teks), x.jangka ? ` · Anggaran ${HARI_P[pecah(x.jangka).w]} ${hb(x.jangka)}, ${jam(x.jangka)}` : x.status === 'tunggu' ? ' · Belum ada slot' : ''),
     x.tamat && h('p', { class: 'nota' }, `Guna sampai ${hb(x.tamat)}`)));
 }
