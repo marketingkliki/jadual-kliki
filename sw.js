@@ -1,0 +1,42 @@
+// Origin github.io dikongsi dengan app KLIKI lain: hanya sentuh cache berawalan 'jadual-kliki-'.
+const AWALAN = 'jadual-kliki-';
+const CACHE = `${AWALAN}v1`; // naikkan nombor setiap kali fail app berubah
+const FAIL = ['./', 'index.html', 'gaya.css', 'app.js', 'manifest.webmanifest', 'fon/inter.ttf', 'ikon/ikon-180.png', 'ikon/ikon-192.png', 'ikon/ikon-512.png'];
+
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FAIL.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
+});
+self.addEventListener('activate', (e) => {
+  e.waitUntil((async () => {
+    const lama = (await caches.keys()).filter((k) => k.startsWith(AWALAN) && k !== CACHE);
+    // bawa data terakhir ke cache baru supaya offline tak kosong selepas app dikemas kini
+    const baru = await caches.open(CACHE);
+    for (const k of lama) { const d = await (await caches.open(k)).match('data.enc.json'); if (d && !(await baru.match('data.enc.json'))) await baru.put('data.enc.json', d); }
+    await Promise.all(lama.map((k) => caches.delete(k)));
+    await self.clients.claim();
+  })());
+});
+
+async function rangkaianDulu(req, kunci, had) {
+  const c = await caches.open(CACHE);
+  const batal = new AbortController(), jam = setTimeout(() => batal.abort(), had);
+  try {
+    const r = await fetch(req, { cache: 'no-cache', signal: batal.signal });
+    if (!r.ok) throw new Error(String(r.status));
+    await c.put(kunci, r.clone());
+    return r;
+  } catch (ralat) {
+    const s = await c.match(kunci);
+    if (!s) throw ralat;
+    const h = new Headers(s.headers); h.set('x-jadual-kliki', 'simpanan');
+    return new Response(await s.blob(), { status: 200, headers: h });
+  } finally { clearTimeout(jam); }
+}
+
+self.addEventListener('fetch', (e) => {
+  const u = new URL(e.request.url), skop = new URL(self.registration.scope);
+  if (e.request.method !== 'GET' || u.origin !== skop.origin || !u.pathname.startsWith(skop.pathname)) return;
+  const laluan = u.pathname.slice(skop.pathname.length);
+  if (laluan === 'data.enc.json') return e.respondWith(rangkaianDulu(e.request, 'data.enc.json', 8000));
+  if (laluan === '' || FAIL.includes(laluan)) e.respondWith(caches.open(CACHE).then((c) => c.match(laluan || './')).then((r) => r || fetch(e.request)));
+});
